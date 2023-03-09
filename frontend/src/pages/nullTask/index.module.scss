@@ -1,5 +1,13 @@
 @import '../../utils/common/common.module';
-.outerFrame {
+
+.wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.nullWrapper {
   @extend .displayFlex;
   @extend .flexDirectionColumn;
   width: 288px;
