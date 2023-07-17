@@ -4,9 +4,10 @@ import { Button } from 'antd';
 import _, { debounce } from 'lodash-es';
 import { set } from 'lodash/fp';
 import { useSelector } from 'react-redux';
+import { useHotkeys } from 'react-hotkeys-hook';
 
 import commonController from '@/utils/common/common';
-import { annotationRef } from '@/pages/annotation';
+import { annotationRef } from '@/pages/tasks.[id].samples.[id]';
 import type { SampleListResponse, SampleResponse } from '@/services/types';
 import { SampleState } from '@/services/types';
 import { updateSampleState, updateSampleAnnotationResult } from '@/services/samples';
@@ -98,13 +99,29 @@ const AnnotationRightCorner = ({ isLastSample, isFirstSample }: AnnotationRightC
         sample.id === +sampleId! ? { ...sample, state: SampleState.SKIPPED } : sample,
       ),
     );
-    // 切换到下一个样本
+    // 切换到下一个文件
     if (!isLastSample) {
       navigate(`/tasks/${taskId}/samples/${_.get(samples, `[${sampleIndex + 1}].id`)}`);
     } else {
       navigate(`/tasks/${taskId}/samples/finished`);
     }
   };
+
+  useHotkeys(
+    'ctrl+space,cmd+space',
+    () => {
+      if (currentSample.state === SampleState.SKIPPED) {
+        handleCancelSkipSample();
+      } else {
+        handleSkipSample();
+      }
+    },
+    {
+      keyup: true,
+      keydown: false,
+    },
+    [handleSkipSample, handleCancelSkipSample, currentSample],
+  );
 
   const saveCurrentSample = useCallback(async () => {
     if (currentSample?.state === SampleState.SKIPPED) {
@@ -189,7 +206,7 @@ const AnnotationRightCorner = ({ isLastSample, isFirstSample }: AnnotationRightC
     };
   }, [handleNextSample, handlePrevSample]);
 
-  // 监听标注主页的左侧样本切换
+  // 监听标注主页的左侧文件切换
   useEffect(() => {
     const saveCurrentSampleFromOutside = (e: CustomEvent) => {
       const _sampleId = _.get(e, 'detail.sampleId');
