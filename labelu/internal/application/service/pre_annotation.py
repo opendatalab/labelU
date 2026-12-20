@@ -73,7 +73,12 @@ async def create(
             pre_annotation_contents = read_pre_annotation_file(pre_annotation_file)
             
             for _item in pre_annotation_contents:
-                sample_name = _item.get("sample_name") if pre_annotation_file.filename.endswith(".jsonl") else _item.get("fileName")
+                if pre_annotation_file.filename.endswith(".jsonl"):
+                    # Text pre-annotation samples originally used file_name.
+                    # Accept both keys so previously downloaded files keep working.
+                    sample_name = _item.get("sample_name") or _item.get("file_name")
+                else:
+                    sample_name = _item.get("fileName")
                 exist_pre_annotations = crud_pre_annotation.list_by_task_id_and_owner_id_and_sample_name(db=db, task_id=task_id, sample_name=sample_name)
                 
                 if len(exist_pre_annotations) > 0:

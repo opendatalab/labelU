@@ -41,6 +41,10 @@ class StorageBackend(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def read_bytes(self, key: str) -> bytes:
+        raise NotImplementedError
+
+    @abstractmethod
     def read_text(self, key: str, encoding: str = "utf-8") -> str:
         raise NotImplementedError
 
@@ -88,8 +92,11 @@ class LocalStorageBackend(StorageBackend):
     def exists(self, key: str) -> bool:
         return self._resolve(key).exists()
 
+    def read_bytes(self, key: str) -> bytes:
+        return self._resolve(key).read_bytes()
+
     def read_text(self, key: str, encoding: str = "utf-8") -> str:
-        return self._resolve(key).read_text(encoding=encoding)
+        return self.read_bytes(key).decode(encoding)
 
     def get_local_path(self, key: str) -> Optional[Path]:
         return self._resolve(key)
@@ -153,9 +160,12 @@ class S3StorageBackend(StorageBackend):
         except Exception:
             return False
 
-    def read_text(self, key: str, encoding: str = "utf-8") -> str:
+    def read_bytes(self, key: str) -> bytes:
         result = self._client.get_object(Bucket=self._bucket, Key=key)
-        return result["Body"].read().decode(encoding)
+        return result["Body"].read()
+
+    def read_text(self, key: str, encoding: str = "utf-8") -> str:
+        return self.read_bytes(key).decode(encoding)
 
     def get_local_path(self, key: str) -> Optional[Path]:
         return None
