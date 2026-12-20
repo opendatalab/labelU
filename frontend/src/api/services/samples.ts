@@ -147,6 +147,12 @@ export async function outputSample(taskId: number, sampleIds: number[], activeTx
     case ExportType.XML:
       filename += '.xml';
       break;
+    case ExportType.JSONL:
+      filename += '.jsonl';
+      break;
+    case ExportType.XLSX:
+      filename += '.xlsx';
+      break;
     default:
       filename += '.zip';
       break;

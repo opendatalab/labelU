@@ -31,6 +31,7 @@ import { deleteSamples } from '@/api/services/samples';
 import { deletePreAnnotationFile } from '@/api/services/preAnnotations';
 
 import { TaskCreationContext } from '../../taskCreation.context';
+import TextDataPanel from './TextDataPanel';
 import { Bar, ButtonWrapper, Header, Left, Right, Spot, UploadArea, Wrapper } from './style';
 import imageSchema from './imagePreAnnotationJsonl.schema.json';
 import imageJsonSchema from './imagePreAnnotationJson.schema.json';
@@ -126,7 +127,7 @@ const InputData = () => {
       let failed = 0;
 
       const { Draft07 } = await import('json-schema-library');
-      const jsonSchema = new Draft07(jsonlMapping[mediaType]);
+      const jsonSchema = new Draft07(jsonlMapping[mediaType as keyof typeof jsonlMapping]);
 
       for (const file of files) {
         const { file: fileBlob } = file;
@@ -167,7 +168,7 @@ const InputData = () => {
         // 解析labelu导出的json文件
         if (fileBlob.name.endsWith('.json')) {
           try {
-            const preAnnotationJsonSchema = new Draft07(jsonMapping[mediaType]);
+            const preAnnotationJsonSchema = new Draft07(jsonMapping[mediaType as keyof typeof jsonMapping]);
             const content = await readFile(fileBlob, 'text');
             const json = JSON.parse(content);
 
@@ -401,6 +402,22 @@ const InputData = () => {
       },
     ] as TableColumnType<QueuedFile>[];
   }, [t, statusTextMapping, processUpload, fileQueue, task.media_type, handleFileDelete]);
+
+  const isTextTask = task.media_type === MediaType.TEXT;
+
+  if (isTextTask) {
+    return (
+      <Wrapper flex="column" full>
+        <Header flex items="center">
+          <Bar />
+          <h3>{t('uploadData')}</h3>
+        </Header>
+        <FlexLayout.Content flex items="stretch" gap="1.5rem">
+          <TextDataPanel />
+        </FlexLayout.Content>
+      </Wrapper>
+    );
+  }
 
   return (
     <Wrapper flex="column" full>

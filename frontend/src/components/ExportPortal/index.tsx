@@ -17,6 +17,8 @@ export interface ExportPortalProps {
 
 export const exportDescriptionMapping = {
   [ExportType.JSON]: i18n.t('formatJsonDescription'),
+  [ExportType.JSONL]: i18n.t('formatJsonlDescription'),
+  [ExportType.XLSX]: i18n.t('formatXlsxDescription'),
   [ExportType.CSV]: i18n.t('formatCsvDescription'),
   [ExportType.XML]: i18n.t('formatXmlDescription'),
   [ExportType.COCO]: i18n.t('formatCocoDescription'),
@@ -31,6 +33,14 @@ const optionMapping = {
   [ExportType.JSON]: {
     label: ExportType.JSON,
     value: ExportType.JSON,
+  },
+  [ExportType.JSONL]: {
+    label: ExportType.JSONL,
+    value: ExportType.JSONL,
+  },
+  [ExportType.XLSX]: {
+    label: ExportType.XLSX,
+    value: ExportType.XLSX,
   },
   [ExportType.XML]: {
     label: ExportType.XML,
@@ -127,6 +137,10 @@ export default function ExportPortal({ taskId, sampleIds, mediaType, tools, chil
   }, [children, handleOpenModal]);
 
   const options = useMemo(() => {
+    if (mediaType === MediaType.TEXT) {
+      return [optionMapping[ExportType.JSON], optionMapping[ExportType.JSONL], optionMapping[ExportType.XLSX]];
+    }
+
     const toolsWithoutTagAndText = tools?.filter(
       (item) => ![EGlobalToolName.Text, EGlobalToolName.Tag].includes(item.tool),
     );

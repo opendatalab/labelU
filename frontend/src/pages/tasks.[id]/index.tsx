@@ -87,6 +87,41 @@ const FilterKeywordText = styled.span`
   cursor: pointer;
 `;
 
+const TextPreviewWrapper = styled.div`
+  width: 220px;
+  max-height: 70px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #666;
+  word-break: break-all;
+`;
+
+function TextPreview({ url }: { url?: string }) {
+  const [summary, setSummary] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    setSummary('');
+    if (!url) {
+      return;
+    }
+    fetch(url)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((content) => {
+        if (!cancelled) {
+          setSummary(content.replace(/\s+/g, ' ').trim().slice(0, 120));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  return <TextPreviewWrapper>{summary || '-'}</TextPreviewWrapper>;
+}
+
 const Samples = () => {
   const routerData = useRouteLoaderData('task') as TaskLoaderResult;
   const samples = _.get(routerData, 'samples.data');
@@ -346,6 +381,8 @@ const Samples = () => {
           return <img src={thumbnailUrl} style={{ width: '116px', height: '70px', objectFit: 'cover' }} />;
         } else if (task!.media_type === MediaType.AUDIO) {
           return <audio src={data?.url} controls />;
+        } else if (task!.media_type === MediaType.TEXT) {
+          return <TextPreview url={data?.url} />;
         } else {
           return <VideoCard size={{ width: 116, height: 70 }} src={data?.url} showPlayIcon showDuration />;
         }
