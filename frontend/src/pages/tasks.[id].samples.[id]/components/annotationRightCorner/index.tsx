@@ -11,7 +11,7 @@ import { QuestionCircleOutlined } from '@ant-design/icons';
 
 import { ReactComponent as SparklesIcon } from '@/assets/svg/spark.svg';
 import commonController from '@/utils/common';
-import { imageAnnotationRef, videoAnnotationRef, audioAnnotationRef } from '@/pages/tasks.[id].samples.[id]';
+import { imageAnnotationRef, videoAnnotationRef, audioAnnotationRef, textAnnotationRef } from '@/pages/tasks.[id].samples.[id]';
 import type { SampleListResponse, SampleResponse } from '@/api/types';
 import { MediaType, SampleState } from '@/api/types';
 import type { getSample } from '@/api/services/samples';
@@ -21,7 +21,7 @@ import useMe from '@/hooks/useMe';
 import { UserAvatar } from '@/components/UserAvatar';
 import { generateDefaultValues } from '@/utils/generateGlobalToolDefaultValues';
 
-import AnnotationContext from '../../annotation.context';
+import AnnotationContext, { textWorkbenchActions } from '../../annotation.context';
 
 interface AnnotationRightCornerProps {
   // 用于标注预览
@@ -113,7 +113,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     [navigate, searchParams],
   );
 
-  const saveCurrentSample = useCallback(async () => {
+  const saveCurrentSample = useCallback(async (options?: { state?: SampleState; rejectReason?: string }) => {
     if (
       currentSample?.state === SampleState.SKIPPED ||
       noSave ||
@@ -254,6 +254,15 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
       });
 
       innerSample = await audioAnnotationRef?.current?.getSample();
+    } else if (task.media_type === MediaType.TEXT) {
+      // 文本标注：编辑器直接产出 tagTool / textTool 结构
+      const textAnnotations = textAnnotationRef.current?.getAnnotations() ?? {};
+      Object.assign(result, textAnnotations);
+      innerSample = textAnnotationRef.current?.getSample();
+    }
+
+    if (options?.rejectReason) {
+      (result as any)._rejectReason = options.rejectReason;
     }
 
     // 全局标注没有值的话，填充默认值
@@ -279,7 +288,9 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     await updateSampleAnnotationResult(+taskId!, +innerSample.id!, {
       ...body,
       annotated_count: getAnnotationCount(body.data!.result),
-      state: SampleState.DONE,
+      state:
+        options?.state ??
+        (task?.media_type === MediaType.TEXT ? currentSample.state ?? SampleState.NEW : SampleState.DONE),
     });
   }, [currentSample, isMeTheCurrentUser, noSave, task?.config?.tools, task?.media_type, taskId]);
 
@@ -401,6 +412,92 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     }
   }, [filterByLabels, isMeTheCurrentUser, noSave, revalidator, sampleId, t, task?.media_type, taskId]);
 
+  // =================== 文本标注：通过 / 驳回 / 暂存 ===================
+  const gotoNextSample = useCallback(() => {
+    // 到达分页边界，触发加载下一页
+    if (sampleIndex === samples.length - 2 && samples.length < totalSize) {
+      fetchNext?.();
+    }
+
+    if (isLastSample) {
+      navigateWithSearch(`/tasks/${taskId}/samples/finished`);
+    } else {
+      navigateWithSearch(`/tasks/${taskId}/samples/${_.get(samples, `[${sampleIndex + 1}].id`)}`);
+    }
+  }, [fetchNext, isLastSample, navigateWithSearch, sampleIndex, samples, taskId, totalSize]);
+
+  // 通过：保存标注结果，状态置为已标注（DONE），自动跳下一条
+  const handleTextApprove = useCallback(async () => {
+    if (noSave || task?.media_type !== MediaType.TEXT || !isMeTheCurrentUser) {
+      return;
+    }
+
+    await saveCurrentSample({ state: SampleState.DONE });
+    setSamples(
+      samples.map((sample: SampleResponse) =>
+        sample.id === +sampleId! ? { ...sample, state: SampleState.DONE } : sample,
+      ),
+    );
+    message.success(t('textApproveSaved'));
+    gotoNextSample();
+  }, [gotoNextSample, isMeTheCurrentUser, noSave, sampleId, samples, saveCurrentSample, setSamples, t, task?.media_type]);
+
+  // 驳回：保存标注结果 + 驳回原因，状态置回未标注（NEW），自动跳下一条
+  const handleTextReject = useCallback(
+    async (reason: string) => {
+      if (noSave || task?.media_type !== MediaType.TEXT || !isMeTheCurrentUser) {
+        return;
+      }
+
+      await saveCurrentSample({ state: SampleState.NEW, rejectReason: reason });
+      const rejectedResult = JSON.stringify({
+        ...(textAnnotationRef.current?.getAnnotations() ?? {}),
+        _rejectReason: reason,
+      });
+      setSamples(
+        samples.map((sample: SampleResponse) =>
+          sample.id === +sampleId!
+            ? { ...sample, state: SampleState.NEW, data: { ...sample.data, result: rejectedResult } as SampleResponse['data'] }
+            : sample,
+        ),
+      );
+      message.success(t('textRejectSaved'));
+      gotoNextSample();
+    },
+    [gotoNextSample, isMeTheCurrentUser, noSave, sampleId, samples, saveCurrentSample, setSamples, t, task?.media_type],
+  );
+
+  // 暂存：保存标注结果，状态保持不变
+  const handleTextSaveDraft = useCallback(async () => {
+    if (noSave || task?.media_type !== MediaType.TEXT || !isMeTheCurrentUser) {
+      return;
+    }
+
+    await saveCurrentSample();
+    message.success(t('textDraftSaved'));
+  }, [isMeTheCurrentUser, noSave, saveCurrentSample, t, task?.media_type]);
+
+  // 注册文本标注工作台动作（TextAnnotator 底部操作栏 / 快捷键调用）
+  useEffect(() => {
+    if (task?.media_type !== MediaType.TEXT) {
+      textWorkbenchActions.current = null;
+      return;
+    }
+
+    textWorkbenchActions.current = {
+      approve: handleTextApprove,
+      reject: handleTextReject,
+      saveDraft: handleTextSaveDraft,
+      skip: handleSkipSample,
+      cancelSkip: handleCancelSkipSample,
+    };
+
+    return () => {
+      textWorkbenchActions.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.media_type, handleTextApprove, handleTextReject, handleTextSaveDraft]);
+
   const handlePrevSample = useCallback(async () => {
     if (sampleIndex === 0) {
       return;
@@ -463,8 +560,9 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         return;
       }
 
+      const isTextTask = task?.media_type === MediaType.TEXT;
       saveCurrentSample().then(() => {
-        message.success(t('saved'));
+        message.success(isTextTask ? t('textDraftSaved') : t('saved'));
       });
     },
     {
