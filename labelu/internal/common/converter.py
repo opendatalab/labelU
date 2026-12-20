@@ -21,6 +21,8 @@ from .config import settings
 
 class Format(str, Enum):
     JSON = "JSON"
+    JSONL = "JSONL"
+    XLSX = "XLSX"
     COCO = "COCO"
     MASK = "MASK"
     YOLO = "YOLO"
@@ -46,6 +48,18 @@ class Converter:
                 input_data=input_data,
                 out_data_dir=out_data_dir,
                 out_data_file_name_prefix=out_data_file_name_prefix,
+            )
+        elif format == Format.JSONL.value:
+            return self.convert_to_jsonl_text(
+                config=config,
+                input_data=input_data,
+                out_data_dir=out_data_dir,
+            )
+        elif format == Format.XLSX.value:
+            return self.convert_to_xlsx_text(
+                config=config,
+                input_data=input_data,
+                out_data_dir=out_data_dir,
             )
         elif format == Format.COCO.value:
             return self.convert_to_coco(
@@ -161,6 +175,111 @@ class Converter:
         json_object = json.dumps(results, default=str)
         with file_full_path.open("w", encoding="utf-8") as outfile:
             outfile.write(json_object)
+
+        logger.info("Export file path: {}", file_full_path)
+        return file_full_path
+
+    def _flatten_text_sample(self, config: dict, sample: dict) -> dict:
+        """Flatten one TEXT sample into a training-friendly row.
+
+        Row: {"sample_name", "text", "tags": {attr: [..]}, "texts": {attr: ".."},
+              "reject_reason", "state"}
+        Multi-turn attrs keep the turn{i}Query/SoftGt/Tools naming so consumers
+        can restore turns by regex grouping.
+        """
+        from labelu.internal.common.storage import get_storage_backend
+
+        data = json.loads(sample.get("data") or "{}")
+        result = data.get("result")
+        result = json.loads(result) if isinstance(result, str) else (result or {})
+
+        tags = {}
+        for item in (result.get("tagTool") or {}).get("result") or []:
+            for key, val in (item.get("value") or {}).items():
+                tags[key] = val if isinstance(val, list) else [val]
+
+        texts = {}
+        for item in (result.get("textTool") or {}).get("result") or []:
+            for key, val in (item.get("value") or {}).items():
+                texts[key] = "" if val is None else str(val)
+
+        file_info = sample.get("file") or {}
+        text = ""
+        path = file_info.get("path") or ""
+        if path:
+            try:
+                text = get_storage_backend().read_text(path)
+            except Exception as exc:  # storage unavailable / file missing
+                logger.warning("read text attachment failed: {} ({})", path, exc)
+
+        return {
+            "sample_name": file_info.get("filename", ""),
+            "text": text,
+            "tags": tags,
+            "texts": texts,
+            "reject_reason": result.get("_rejectReason", ""),
+            "state": sample.get("state"),
+        }
+
+    def convert_to_jsonl_text(
+        self,
+        config: dict,
+        input_data: List[dict],
+        out_data_dir: str,
+    ) -> str:
+        out_data_dir.mkdir(parents=True, exist_ok=True)
+        file_full_path = out_data_dir.joinpath("result.jsonl")
+
+        with file_full_path.open("w", encoding="utf-8") as outfile:
+            for sample in input_data:
+                row = self._flatten_text_sample(config, sample)
+                outfile.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+        logger.info("Export file path: {}", file_full_path)
+        return file_full_path
+
+    def convert_to_xlsx_text(
+        self,
+        config: dict,
+        input_data: List[dict],
+        out_data_dir: str,
+    ) -> str:
+        import openpyxl
+
+        out_data_dir.mkdir(parents=True, exist_ok=True)
+        file_full_path = out_data_dir.joinpath("result.xlsx")
+
+        rows = [self._flatten_text_sample(config, sample) for sample in input_data]
+
+        # column order: fixed leading columns, then tag attrs, then text attrs
+        # (config order first, then any extras sorted for stability)
+        text_cfg = (config or {}).get("text") or {}
+        tag_keys = [a.get("value") for a in text_cfg.get("tags") or [] if a.get("value")]
+        text_keys = [a.get("value") for a in text_cfg.get("texts") or [] if a.get("value")]
+        for row in rows:
+            for key in row["tags"]:
+                if key not in tag_keys:
+                    tag_keys.append(key)
+            for key in row["texts"]:
+                if key not in text_keys:
+                    text_keys.append(key)
+
+        header = ["sample_name", "text", "state", "reject_reason"] + tag_keys + text_keys
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(header)
+        for row in rows:
+            line = [
+                row["sample_name"],
+                row["text"],
+                row["state"],
+                row["reject_reason"],
+            ]
+            line += ["|".join(row["tags"].get(key, [])) for key in tag_keys]
+            line += [row["texts"].get(key, "") for key in text_keys]
+            ws.append(line)
+        wb.save(file_full_path)
 
         logger.info("Export file path: {}", file_full_path)
         return file_full_path

@@ -145,6 +145,10 @@ uv run uvicorn labelu.main:app --reload
 
 - [Guidance](https://opendatalab.github.io/labelU)
 
+## API documentation
+
+- [Text annotation module API (Chinese)](docs/text-annotation-api.md)
+
 ## Annotation format
 
 - [Documentation](https://opendatalab.github.io/labelU/#/schema)
