@@ -80,25 +80,37 @@ def get_by_path(db: Session, path: str) -> Optional[TaskAttachment]:
     )
 
 
+_SQL_IN_CHUNK_SIZE = 500
+
+
 def get_by_ids(
     db: Session, attachment_ids: List[int], task_id: Optional[int] = None
 ) -> List[TaskAttachment]:
-    if not attachment_ids:
+    unique_ids = list(dict.fromkeys(attachment_ids))
+    if not unique_ids:
         return []
-    query = db.query(TaskAttachment).filter(
-        TaskAttachment.id.in_(attachment_ids), TaskAttachment.deleted_at == None
-    )
-    if task_id is not None:
-        query = query.filter(TaskAttachment.task_id == task_id)
-    return query.all()
+    results: List[TaskAttachment] = []
+    for start in range(0, len(unique_ids), _SQL_IN_CHUNK_SIZE):
+        chunk = unique_ids[start : start + _SQL_IN_CHUNK_SIZE]
+        query = db.query(TaskAttachment).filter(
+            TaskAttachment.id.in_(chunk), TaskAttachment.deleted_at == None
+        )
+        if task_id is not None:
+            query = query.filter(TaskAttachment.task_id == task_id)
+        results.extend(query.all())
+    return results
 
 
 def delete(
     db: Session, attachment_ids: List[int], task_id: Optional[int] = None
 ) -> None:
-    if not attachment_ids:
+    unique_ids = list(dict.fromkeys(attachment_ids))
+    if not unique_ids:
         return
-    query = db.query(TaskAttachment).filter(TaskAttachment.id.in_(attachment_ids))
-    if task_id is not None:
-        query = query.filter(TaskAttachment.task_id == task_id)
-    query.update({TaskAttachment.deleted_at: datetime.now()})
+    now = datetime.now()
+    for start in range(0, len(unique_ids), _SQL_IN_CHUNK_SIZE):
+        chunk = unique_ids[start : start + _SQL_IN_CHUNK_SIZE]
+        query = db.query(TaskAttachment).filter(TaskAttachment.id.in_(chunk))
+        if task_id is not None:
+            query = query.filter(TaskAttachment.task_id == task_id)
+        query.update({TaskAttachment.deleted_at: now}, synchronize_session=False)

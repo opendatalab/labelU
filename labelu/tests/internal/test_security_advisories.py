@@ -366,3 +366,56 @@ class TestMediaEndpointAuthentication:
             ).status_code
             == 403
         )
+
+    def test_large_batch_attachment_scoping_and_signed_url_avoids_db(
+        self, client: TestClient, testuser_token_headers: dict, db: Session
+    ) -> None:
+        from labelu.internal.domain.models.attachment import TaskAttachment
+
+        owner = crud_user.get_user_by_username(db=db, username="test@example.com")
+        task_id = _create_task(client, testuser_token_headers, "large-batch-task")
+
+        # Create > 500 attachments to verify chunked SQL IN queries in crud_attachment
+        with begin_transaction(db):
+            attachments = [
+                TaskAttachment(
+                    path=f"upload/{task_id}/batch_{i}.png",
+                    url=f"{settings.API_V1_STR}/tasks/attachment/upload/{task_id}/batch_{i}.png",
+                    filename=f"batch_{i}.png",
+                    task_id=task_id,
+                    created_by=owner.id,
+                    updated_by=owner.id,
+                )
+                for i in range(620)
+            ]
+            db.add_all(attachments)
+            db.flush()
+            ids = [a.id for a in attachments]
+
+        found = crud_attachment.get_by_ids(db=db, attachment_ids=ids, task_id=task_id)
+        assert len(found) == 620
+
+        with begin_transaction(db):
+            crud_attachment.delete(db=db, attachment_ids=ids, task_id=task_id)
+        assert crud_attachment.get_by_ids(db=db, attachment_ids=ids, task_id=task_id) == []
+
+        # Signed URL requests must not invoke the DB dependency
+        att = _upload_file(
+            client, testuser_token_headers, task_id, "labelu/tests/data/test.png", "nodb.png", "image/png"
+        )
+        from labelu.internal.common import db as db_module
+
+        original_override = client.app.dependency_overrides.get(db_module.get_db)
+
+        def fail_if_called():
+            raise AssertionError("Signed URL download should not acquire a DB session")
+
+        client.app.dependency_overrides[db_module.get_db] = fail_if_called
+        try:
+            assert client.get(att["url"]).status_code == 200
+            assert client.get(att["url"].replace("attachment", "partial")).status_code == 200
+        finally:
+            if original_override is not None:
+                client.app.dependency_overrides[db_module.get_db] = original_override
+            else:
+                client.app.dependency_overrides.pop(db_module.get_db, None)

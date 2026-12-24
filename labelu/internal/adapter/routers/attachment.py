@@ -59,12 +59,15 @@ def _resolve_media_task_id(db: Session, file_path: str) -> Optional[int]:
 
 def _authorize_media_access(
     request: Request,
-    db: Session,
     file_path: str,
     exp: Optional[int],
     sig: Optional[str],
 ) -> None:
-    """Require either a valid unexpired HMAC URL signature or an authorized Bearer token."""
+    """Require either a valid unexpired HMAC URL signature or an authorized Bearer token.
+
+    Signed URL verification is pure CPU and intentionally avoids acquiring a DB
+    session so concurrent thumbnail/video requests cannot exhaust the DB pool.
+    """
     if exp is not None or sig is not None:
         if exp is None or not sig or not verify_media_signature(file_path, exp, sig):
             raise LabelUException(
@@ -86,26 +89,33 @@ def _authorize_media_access(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
     token_data, _ = decode_access_token(token)
-    user = crud_user.get(db, id=token_data.id)
-    if not user:
-        raise LabelUException(
-            code=ErrorCode.CODE_40002_USER_NOT_FOUND,
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
 
-    task_id = _resolve_media_task_id(db=db, file_path=file_path)
-    if task_id is None:
-        raise LabelUException(
-            code=ErrorCode.CODE_30001_NO_PERMISSION,
-            status_code=status.HTTP_403_FORBIDDEN,
-        )
-    task = crud_task.get(db=db, task_id=task_id)
-    if not task:
-        raise LabelUException(
-            code=ErrorCode.CODE_51001_TASK_ATTACHMENT_NOT_FOUND,
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-    assert_task_access(task, user)
+    get_db_dep = request.app.dependency_overrides.get(db_module.get_db, db_module.get_db)
+    db_gen = get_db_dep()
+    try:
+        db = next(db_gen)
+        user = crud_user.get(db, id=token_data.id)
+        if not user:
+            raise LabelUException(
+                code=ErrorCode.CODE_40002_USER_NOT_FOUND,
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        task_id = _resolve_media_task_id(db=db, file_path=file_path)
+        if task_id is None:
+            raise LabelUException(
+                code=ErrorCode.CODE_30001_NO_PERMISSION,
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        task = crud_task.get(db=db, task_id=task_id)
+        if not task:
+            raise LabelUException(
+                code=ErrorCode.CODE_51001_TASK_ATTACHMENT_NOT_FOUND,
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        assert_task_access(task, user)
+    finally:
+        db_gen.close()
 
 
 @router.post(
@@ -142,13 +152,12 @@ async def download_attachment(
     request: Request,
     exp: Optional[int] = Query(default=None),
     sig: Optional[str] = Query(default=None),
-    db: Session = Depends(db_module.get_db),
 ):
     """
     download attachment.
     """
 
-    _authorize_media_access(request=request, db=db, file_path=file_path, exp=exp, sig=sig)
+    _authorize_media_access(request=request, file_path=file_path, exp=exp, sig=sig)
 
     # business logic
     data = await service.download_attachment(file_path=file_path)
@@ -167,13 +176,12 @@ async def get_content(
     range: str = Header(None),
     exp: Optional[int] = Query(default=None),
     sig: Optional[str] = Query(default=None),
-    db: Session = Depends(db_module.get_db),
 ):
     """
     partial content
     """
 
-    _authorize_media_access(request=request, db=db, file_path=file_path, exp=exp, sig=sig)
+    _authorize_media_access(request=request, file_path=file_path, exp=exp, sig=sig)
 
     try:
         full_path = await service.download_attachment(file_path=file_path)

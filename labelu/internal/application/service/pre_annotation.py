@@ -190,17 +190,17 @@ async def list_pre_annotation_files(
                 url=(
                     storage.get_read_url(attachment.path)
                     if storage.is_remote
-                    else build_signed_attachment_api_path(attachment.path)
+                    else (build_signed_attachment_api_path(attachment.path) if attachment.path else attachment.url)
                 ),
                 thumbnail_url=(
                     storage.get_read_url(build_thumbnail_key(attachment.path))
                     if storage.is_remote
-                    else build_signed_attachment_api_path(build_thumbnail_key(attachment.path))
+                    else (build_signed_attachment_api_path(build_thumbnail_key(attachment.path)) if attachment.path else None)
                 ),
                 stream_url=(
                     storage.get_read_url(attachment.path)
                     if storage.is_remote
-                    else build_signed_partial_api_path(attachment.path)
+                    else (build_signed_partial_api_path(attachment.path) if attachment.path else None)
                 ),
                 storage_backend=storage.backend_name,
                 filename=attachment.filename,
