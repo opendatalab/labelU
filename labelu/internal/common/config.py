@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
     S3_PUBLIC_BASE_URL: str = ""
     S3_PRESIGN_EXPIRE_SECONDS: int = 3600
+    MEDIA_URL_EXPIRE_SECONDS: int = 3600
     S3_PATH_STYLE: bool = False
     S3_USE_SSL: bool = True
 

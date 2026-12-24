@@ -1,7 +1,7 @@
 from typing import Optional
 from datetime import timedelta
 
-from jose import jwt
+import jwt
 from loguru import logger
 from sqlalchemy.orm import Session
 from pydantic import ValidationError
@@ -33,11 +33,7 @@ class SpecialOAuth2PasswordBearer:
 reusable_oauth2 = SpecialOAuth2PasswordBearer()
 
 
-def get_current_user(
-    response: Response,
-    db: Session = Depends(db_module.get_db),
-    token: str = Depends(reusable_oauth2),
-) -> User:
+def decode_access_token(token: str) -> tuple[AccessToken, dict]:
     try:
         payload = jwt.decode(
             token,
@@ -46,11 +42,20 @@ def get_current_user(
             options={"verify_exp": True},
         )
         token_data = AccessToken(**payload)
-    except (jwt.JWTError, ValidationError):
+        return token_data, payload
+    except (jwt.PyJWTError, ValidationError):
         raise LabelUException(
             code=ErrorCode.CODE_40003_CREDENTIAL_ERROR,
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
+
+
+def get_current_user(
+    response: Response,
+    db: Session = Depends(db_module.get_db),
+    token: str = Depends(reusable_oauth2),
+) -> User:
+    token_data, payload = decode_access_token(token)
     user = crud_user.get(db, id=token_data.id)
     if not user:
         raise LabelUException(code=ErrorCode.CODE_40002_USER_NOT_FOUND, status_code=401)
@@ -92,7 +97,7 @@ async def verify_ws_token(websocket: WebSocket, db: Session = Depends(db_module.
         
         return user
         
-    except jwt.JWTError as e:
+    except (jwt.PyJWTError, ValidationError) as e:
         logger.error(f"WebSocket authentication error: {str(e)}")
         await websocket.close(code=4003, reason="Invalid token")
         raise HTTPException(status_code=401, detail="Invalid token")

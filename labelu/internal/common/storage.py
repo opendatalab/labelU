@@ -12,6 +12,7 @@ from PIL import Image
 
 from labelu.internal.common.config import settings
 from labelu.internal.common.error_code import ErrorCode, LabelUException
+from labelu.internal.common.security import sign_media_url
 
 
 class StorageBackend(ABC):
@@ -95,7 +96,9 @@ class LocalStorageBackend(StorageBackend):
         return self._resolve(key)
 
     def get_read_url(self, key: str, expires_in: Optional[int] = None) -> str:
-        return build_absolute_media_url(build_attachment_api_path(key))
+        return build_absolute_media_url(
+            build_signed_attachment_api_path(key, expires_in=expires_in)
+        )
 
 
 class S3StorageBackend(StorageBackend):
@@ -174,9 +177,19 @@ def build_attachment_api_path(key: str) -> str:
     return f"{settings.API_V1_STR}/tasks/attachment/{normalized}"
 
 
+def build_signed_attachment_api_path(key: str, expires_in: Optional[int] = None) -> str:
+    normalized = key.replace("\\", "/").lstrip("/")
+    return sign_media_url(build_attachment_api_path(normalized), normalized, expires_in=expires_in)
+
+
 def build_partial_api_path(key: str) -> str:
     normalized = key.replace("\\", "/").lstrip("/")
     return f"{settings.API_V1_STR}/tasks/partial/{normalized}"
+
+
+def build_signed_partial_api_path(key: str, expires_in: Optional[int] = None) -> str:
+    normalized = key.replace("\\", "/").lstrip("/")
+    return sign_media_url(build_partial_api_path(normalized), normalized, expires_in=expires_in)
 
 
 def build_absolute_media_url(relative_url: str) -> str:
@@ -217,7 +230,9 @@ def get_model_read_url(key: str) -> str:
     backend = get_storage_backend()
     if backend.is_remote:
         return backend.get_read_url(key, expires_in=settings.AI_IMAGE_URL_EXPIRE_SECONDS)
-    return build_absolute_media_url(build_attachment_api_path(key))
+    return build_absolute_media_url(
+        build_signed_attachment_api_path(key, expires_in=settings.AI_IMAGE_URL_EXPIRE_SECONDS)
+    )
 
 
 @lru_cache(maxsize=1)

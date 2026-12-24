@@ -228,7 +228,9 @@ async def get_auto_label_job_status(
     db: Session = Depends(db_module.get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = auto_label_service.get_batch_job(db=db, task_id=task_id, job_id=job_id)
+    data = auto_label_service.get_batch_job(
+        db=db, task_id=task_id, job_id=job_id, current_user=current_user
+    )
     return OkResp[AutoLabelJobResponse](data=data)
 
 
@@ -328,7 +330,7 @@ async def get_export_status(
     """
 
     job = crud_export_job.get(db=db, job_id=job_id)
-    if not job:
+    if not job or job.task_id != task_id:
         raise LabelUException(
             code=ErrorCode.CODE_61000_NO_DATA,
             status_code=status.HTTP_404_NOT_FOUND,
@@ -376,7 +378,7 @@ async def download_export(
     """
 
     job = crud_export_job.get(db=db, job_id=job_id)
-    if not job or job.status != "COMPLETED":
+    if not job or job.task_id != task_id or job.status != "COMPLETED":
         raise LabelUException(
             code=ErrorCode.CODE_61000_NO_DATA,
             status_code=status.HTTP_404_NOT_FOUND,
