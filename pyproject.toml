@@ -1,6 +1,6 @@
 [project]
 name = "labelu"
-version = '1.5.6'
+version = '1.5.9'
 description = ""
 readme = "README.md"
 license = { text = "Apache-2.0" }
