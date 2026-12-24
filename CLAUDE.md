@@ -60,7 +60,7 @@ Data directory is determined by `appdirs.user_data_dir("labelu")`.
 ## Tech Stack
 
 - Python 3.11, FastAPI ^0.90, SQLAlchemy ^1.4 (1.x style), Pydantic v1
-- Auth: python-jose (JWT), passlib + bcrypt
+- Auth: PyJWT (JWT), bcrypt
 - DB: SQLite (default) or MySQL (optional)
 - Migrations: Alembic
 - Package manager: Poetry

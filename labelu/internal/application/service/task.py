@@ -161,6 +161,8 @@ async def get_collaborators(db: Session, task_id: int, current_user: User):
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
+    assert_task_access(task, current_user)
+
     return [UserResponse(id=user.id, username=user.username) for user in task.collaborators]
 
 async def add_collaborator(db: Session, task_id: int, user_id: int, current_user: User):

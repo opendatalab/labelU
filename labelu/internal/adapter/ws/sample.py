@@ -1,8 +1,13 @@
 from fastapi import Depends, WebSocket, WebSocketDisconnect
 from loguru import logger
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from labelu.internal.adapter.persistence import crud_task
+from labelu.internal.application.service.access import assert_task_access
 from labelu.internal.clients.ws import sampleConnectionManager
+from labelu.internal.common import db as db_module
+from labelu.internal.common.error_code import LabelUException
 from labelu.internal.common.websocket import ConnectionData, Message, MessageType
 from labelu.internal.dependencies.user import verify_ws_token
     
@@ -32,10 +37,30 @@ def get_task_sample_connection_payloads(conns: ConnectionData):
     )
 
     
-async def task_ws_endpoint(websocket: WebSocket, task_id: int, sample_id: int, user=Depends(verify_ws_token)):
+async def task_ws_endpoint(
+    websocket: WebSocket,
+    task_id: int,
+    sample_id: int,
+    user=Depends(verify_ws_token),
+    db: Session = Depends(db_module.get_db),
+):
     if not user:
         await websocket.close(code=1008, reason="Unauthorized")
         return
+
+    try:
+        task = crud_task.get(db=db, task_id=task_id)
+        if not task:
+            await websocket.close(code=1008, reason="Task not found")
+            return
+        try:
+            assert_task_access(task, user)
+        except LabelUException:
+            await websocket.close(code=1008, reason="Forbidden")
+            return
+    finally:
+        # Release the DB session before entering the long-lived WebSocket loop.
+        db.close()
     
     client_id = f"task_{task_id}"
     

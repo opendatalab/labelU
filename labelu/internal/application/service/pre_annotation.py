@@ -11,12 +11,15 @@ from labelu.internal.common.config import settings
 from labelu.internal.common.error_code import ErrorCode
 from labelu.internal.common.error_code import LabelUException
 from labelu.internal.common.storage import (
-    build_attachment_api_path,
-    build_partial_api_path,
+    build_signed_attachment_api_path,
+    build_signed_partial_api_path,
     build_thumbnail_key,
     get_storage_backend,
 )
-from labelu.internal.application.service.access import assert_task_access
+from labelu.internal.application.service.access import (
+    assert_task_access,
+    assert_task_attachments,
+)
 from labelu.internal.adapter.persistence import crud_task
 from labelu.internal.adapter.persistence import crud_pre_annotation
 from labelu.internal.adapter.persistence import crud_attachment
@@ -67,9 +70,16 @@ async def create(
 
         assert_task_access(task, current_user)
 
+        attachments = assert_task_attachments(
+            db=db,
+            task_id=task_id,
+            attachment_ids=[pre_annotation.file_id for pre_annotation in cmd],
+        )
+        attachments_by_id = {attachment.id: attachment for attachment in attachments}
+
         pre_annotations = []
         for pre_annotation in cmd:
-            pre_annotation_file = crud_attachment.get(db, pre_annotation.file_id)
+            pre_annotation_file = attachments_by_id[pre_annotation.file_id]
             pre_annotation_contents = read_pre_annotation_file(pre_annotation_file)
             
             for _item in pre_annotation_contents:
@@ -156,11 +166,16 @@ async def list_pre_annotation_files(
     sorting: Optional[str],
     current_user: User,
 ) -> Tuple[List[TaskAttachment], int]:
+    if task_id is not None:
+        task = crud_task.get(db=db, task_id=task_id)
+        if task is not None:
+            assert_task_access(task, current_user)
+
     try:
         pre_annotations = crud_pre_annotation.list_by_task_id_and_owner_id_lightweight(db=db, task_id=task_id, owner_id=current_user.id)
         file_ids = [pre_annotation['file_id'] for pre_annotation in pre_annotations]
         
-        attachments, total = crud_attachment.list_by(db=db, ids=file_ids, after=after, before=before, page=page, size=size, sorting=sorting)
+        attachments, total = crud_attachment.list_by(db=db, ids=file_ids, task_id=task_id, after=after, before=before, page=page, size=size, sorting=sorting)
         _attachment_ids = [attachment.id for attachment in attachments]
         sample_names_those_has_pre_annotations = []
         
@@ -172,16 +187,20 @@ async def list_pre_annotation_files(
         return [
             PreAnnotationFileResponse(
                 id=attachment.id,
-                url=(storage.get_read_url(attachment.path) if storage.is_remote else attachment.url),
+                url=(
+                    storage.get_read_url(attachment.path)
+                    if storage.is_remote
+                    else build_signed_attachment_api_path(attachment.path)
+                ),
                 thumbnail_url=(
                     storage.get_read_url(build_thumbnail_key(attachment.path))
                     if storage.is_remote
-                    else build_attachment_api_path(build_thumbnail_key(attachment.path))
+                    else build_signed_attachment_api_path(build_thumbnail_key(attachment.path))
                 ),
                 stream_url=(
                     storage.get_read_url(attachment.path)
                     if storage.is_remote
-                    else build_partial_api_path(attachment.path)
+                    else build_signed_partial_api_path(attachment.path)
                 ),
                 storage_backend=storage.backend_name,
                 filename=attachment.filename,
@@ -249,7 +268,7 @@ async def delete_pre_annotation_file(
         assert_task_access(task, current_user)
 
         attachments = crud_attachment.get_by_ids(
-            db=db, attachment_ids=[file_id]
+            db=db, attachment_ids=[file_id], task_id=task_id
         )
 
         if len(attachments) == 0:
@@ -268,7 +287,7 @@ async def delete_pre_annotation_file(
         pre_annotation_ids = [pre_annotation.id for pre_annotation in pre_annotations]
         
         crud_pre_annotation.delete(db=db, pre_annotation_ids=pre_annotation_ids)
-        crud_attachment.delete(db=db, attachment_ids=[file_id])
+        crud_attachment.delete(db=db, attachment_ids=[file_id], task_id=task_id)
             
     # response
     return CommonDataResp(ok=True)

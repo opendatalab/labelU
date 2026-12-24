@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from jose import jwt
+import jwt
 
 from labelu.internal.common.config import settings
 from labelu.internal.common.security import AccessToken
@@ -33,7 +33,7 @@ def test_access_token_no_exp_time():
     # prepare data - create a token with no expiration set initially
     token = AccessToken(id=1, username="user@example.com")
     encoded = jwt.encode(
-        token.dict(),
+        token.model_dump(exclude_none=True),
         settings.PASSWORD_SECRET_KEY,
         algorithm=settings.TOKEN_GENERATE_ALGORITHM,
     )

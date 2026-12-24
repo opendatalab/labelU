@@ -5,8 +5,10 @@ from labelu.internal.common.config import settings
 from labelu.internal.common.db import begin_transaction
 from labelu.internal.adapter.persistence import crud_user
 from labelu.internal.adapter.persistence import crud_task
+from labelu.internal.adapter.persistence import crud_attachment
 from labelu.internal.adapter.persistence import crud_sample
 from labelu.internal.adapter.persistence import crud_export_job
+from labelu.internal.domain.models.attachment import TaskAttachment
 from labelu.internal.domain.models.task import Task
 from labelu.internal.domain.models.sample import TaskSample
 
@@ -31,7 +33,18 @@ class TestClassTaskSampleRouter:
                     updated_by=current_user.id,
                 ),
             )
-        data = [{"file_id": 1, "data": {}}]
+            attachment = crud_attachment.create(
+                db=db,
+                attachment=TaskAttachment(
+                    path=f"upload/{task.id}/sample.png",
+                    url=f"{settings.API_V1_STR}/tasks/attachment/upload/{task.id}/sample.png",
+                    filename="sample.png",
+                    task_id=task.id,
+                    created_by=current_user.id,
+                    updated_by=current_user.id,
+                ),
+            )
+        data = [{"file_id": attachment.id, "data": {}}]
 
         # run
         r = client.post(
@@ -68,7 +81,18 @@ class TestClassTaskSampleRouter:
                     status="CONFIGURED",
                 ),
             )
-        data = [{"file_id": 1, "data": {}}]
+            attachment = crud_attachment.create(
+                db=db,
+                attachment=TaskAttachment(
+                    path=f"upload/{task.id}/sample2.png",
+                    url=f"{settings.API_V1_STR}/tasks/attachment/upload/{task.id}/sample2.png",
+                    filename="sample2.png",
+                    task_id=task.id,
+                    created_by=current_user.id,
+                    updated_by=current_user.id,
+                ),
+            )
+        data = [{"file_id": attachment.id, "data": {}}]
 
         # run
         r = client.post(

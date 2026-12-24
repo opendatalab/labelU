@@ -63,25 +63,42 @@ def create(db: Session, attachment: TaskAttachment) -> TaskAttachment:
     return attachment
 
 
-def get(db: Session, attachment_id: int) -> TaskAttachment:
+def get(db: Session, attachment_id: int, task_id: Optional[int] = None) -> TaskAttachment:
+    query = db.query(TaskAttachment).filter(
+        TaskAttachment.id == attachment_id, TaskAttachment.deleted_at == None
+    )
+    if task_id is not None:
+        query = query.filter(TaskAttachment.task_id == task_id)
+    return query.first()
+
+
+def get_by_path(db: Session, path: str) -> Optional[TaskAttachment]:
     return (
         db.query(TaskAttachment)
-        .filter(TaskAttachment.id == attachment_id, TaskAttachment.deleted_at == None)
+        .filter(TaskAttachment.path == path, TaskAttachment.deleted_at == None)
         .first()
     )
 
 
-def get_by_ids(db: Session, attachment_ids: List[int]) -> List[TaskAttachment]:
-    return (
-        db.query(TaskAttachment)
-        .filter(
-            TaskAttachment.id.in_(attachment_ids), TaskAttachment.deleted_at == None
-        )
-        .all()
+def get_by_ids(
+    db: Session, attachment_ids: List[int], task_id: Optional[int] = None
+) -> List[TaskAttachment]:
+    if not attachment_ids:
+        return []
+    query = db.query(TaskAttachment).filter(
+        TaskAttachment.id.in_(attachment_ids), TaskAttachment.deleted_at == None
     )
+    if task_id is not None:
+        query = query.filter(TaskAttachment.task_id == task_id)
+    return query.all()
 
 
-def delete(db: Session, attachment_ids: List[int]) -> None:
-    db.query(TaskAttachment).filter(TaskAttachment.id.in_(attachment_ids)).update(
-        {TaskAttachment.deleted_at: datetime.now()}
-    )
+def delete(
+    db: Session, attachment_ids: List[int], task_id: Optional[int] = None
+) -> None:
+    if not attachment_ids:
+        return
+    query = db.query(TaskAttachment).filter(TaskAttachment.id.in_(attachment_ids))
+    if task_id is not None:
+        query = query.filter(TaskAttachment.task_id == task_id)
+    query.update({TaskAttachment.deleted_at: datetime.now()})

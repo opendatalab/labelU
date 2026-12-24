@@ -14,7 +14,7 @@ dependencies = [
     "sqlalchemy>=2.0.0",
     "boto3",
     "cryptography>=41.0.0",
-    "python-jose[cryptography]>=3.3.0",
+    "PyJWT>=2.9.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "typer>=0.7.0",

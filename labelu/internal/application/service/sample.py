@@ -19,7 +19,11 @@ from labelu.internal.common.storage import (
     build_thumbnail_key,
     get_storage_backend,
 )
-from labelu.internal.application.service.access import assert_task_access, assert_owner
+from labelu.internal.application.service.access import (
+    assert_owner,
+    assert_task_access,
+    assert_task_attachments,
+)
 from labelu.internal.adapter.persistence import crud_attachment, crud_pre_annotation, crud_task
 from labelu.internal.adapter.persistence import crud_sample
 from labelu.internal.adapter.persistence import crud_export_job
@@ -73,6 +77,9 @@ async def create(
             )
 
         assert_task_access(task, current_user)
+
+        file_ids = [sample.file_id for sample in cmd if sample.file_id is not None]
+        assert_task_attachments(db=db, task_id=task_id, attachment_ids=file_ids)
 
         samples = [
             TaskSample(
@@ -425,17 +432,20 @@ async def delete(
         # delete media
         samples = crud_sample.get_by_ids(db=db, sample_ids=sample_ids)
         # authorize: caller must have access to every sample's task
-        for task_id in {sample.task_id for sample in samples}:
+        authorized_task_ids = {sample.task_id for sample in samples}
+        for task_id in authorized_task_ids:
             task = crud_task.get(db=db, task_id=task_id)
             if task is not None:
                 assert_task_access(task, current_user)
         attachment_ids = [sample.file_id for sample in samples if sample.file_id]
-        attachments = crud_attachment.get_by_ids(db=db, attachment_ids=attachment_ids)
-        
         attachments = crud_attachment.get_by_ids(
             db=db, attachment_ids=attachment_ids
         )
         for attachment in attachments:
+            if attachment.task_id not in authorized_task_ids:
+                continue
+            if getattr(attachment, "data_source_id", None):
+                continue
             storage.delete(attachment.path)
             thumbnail_key = build_thumbnail_key(attachment.path)
             if storage.exists(thumbnail_key):
