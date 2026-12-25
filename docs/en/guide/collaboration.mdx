@@ -1,35 +1,40 @@
 # Collaboration
 
-:::info
-
-Collaborative annotation requires version 1.2.0 or higher. If multiple users are required, it is recommended to migrate the database to MySQL. For details, please refer to [Migrate Database](/en/guide/migrate-to-mysql).
-
+:::info Prerequisites
+- Collaborative annotation requires LabelU `v1.2.0` or higher.
+- For concurrent multi-user workloads, migrating from SQLite to MySQL is recommended. See [Use MySQL](/en/guide/migrate-to-mysql).
+- Start the server with `--host 0.0.0.0` and an externally reachable `--media-host`. When running behind Nginx or another reverse proxy, enable WebSocket proxying so real-time sample locking works properly. See [Deployment](/en/guide/deploy).
 :::
 
-## How to configure?
+## Adding Collaborators
 
-On the sample list page of the task, click "Collaborators" to display the following UI:
+1. As the task creator, open the task's sample list page and click **Collaborators** in the top action bar to open the collaborators modal:
 
-![collaborators](/en/collaboration-1.png)
+![Collaborators configuration modal on the task sample list page](/en/collaboration-1.png)
 
-Check the users who need to join the annotation to take effect (copy the task link and send it to the users who participate in the annotation, replace `localhost` with the local IP address in the local area network, and refresh the **users** after the user registers). Users participating in the annotation can see the task in the task list, as shown in the following figure:
+2. Click the copy icon in the top notice banner to copy the task link and share it with your teammates. If LabelU is running on a LAN machine, replace `localhost` in the URL with your machine's LAN IP address before sharing.
+3. Wait for invited teammates to open the link and register an account.
+4. Click the refresh icon next to **Users** inside the modal, then check the users you want to add (or click **Select all**). Changes take effect immediately.
+5. Once added, collaborators will see the shared task in their **Tasks** list:
 
-![collaborators](/en/collaboration-2.png)
+![Shared task displayed in a collaborator's task list](/en/collaboration-2.png)
 
-:::tip
-
-Non-task creators cannot modify task configurations or delete tasks.
-
+:::tip Permissions
+In the UI, **only the task creator** can manage collaborators, edit task configuration, delete the task, or delete samples. Collaborators cannot delete tasks or manage collaborators, but can view samples, upload data, annotate, and export results.
 :::
 
-When a sample is annotated by other users, you will not be able to annotate it after entering the sample annotation page, as shown in the following figure:
+## Real-Time Sample Locking & Sync
 
-![collaborators](/en/collaboration-3.png)
+LabelU uses WebSockets to synchronize active annotator presence across samples in real time:
 
-After the user leaves the sample annotation page, other users can continue to annotate, and the annotation data of the sample will be refreshed at the same time, as shown in the following figure:
+- When a sample is currently open by another collaborator, entering that sample switches you to read-only view mode so concurrent edits cannot overwrite each other:
 
-![collaborators](/en/collaboration-4.png)
+![Sample locked in view-only mode while another collaborator is annotating](/en/collaboration-3.png)
 
-Finally, the task annotators will be displayed on the sample list page:
+- Once the other collaborator leaves that sample, the lock is released automatically and the latest annotation data is refreshed so you can continue labeling:
 
-![collaborators](/en/collaboration-5.png)
+![Sample unlocked with refreshed annotation data after the other collaborator leaves](/en/collaboration-4.png)
+
+- After labeling, the **Annotators** column on the sample list page displays the avatars of everyone who contributed to each sample:
+
+![Annotators column displaying collaborator avatars on the sample list page](/en/collaboration-5.png)

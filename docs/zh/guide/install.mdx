@@ -1,50 +1,109 @@
-# 安装
+import { Tab, Tabs } from 'rspress/theme';
 
-1. 安装 [Miniconda](https://docs.conda.io/en/latest/miniconda.html)，选择对应的操作系统类型并下载安装。
+# 本地快速安装
+
+本页介绍如何通过 Python 环境（Conda 或 `venv` + `pip`）在本地快速安装并启动 LabelU，适合个人体验、开发调试与小规模标注。
 
 :::tip
-如果你的系统是 MacOS intel 芯片，请安装[intel x86_64版本的Miniconda](https://repo.anaconda.com/miniconda/)。
+如果你计划在服务器上进行容器化部署、配置生产级环境变量、启用全局 S3 存储或通过 Nginx 反向代理提供团队协同服务，请直接查看 [部署说明](/guide/deploy)。如需将数据库切换为 MySQL，请参考 [使用 MySQL](/guide/migrate-to-mysql)。
 :::
 
-2. 安装完毕后，在终端运行以下命令（过程中的提示选择默认 `y` 即可）：
+## 环境要求
+
+- **Python >= 3.11**（`pyproject.toml` 要求 `requires-python >= 3.11`）
+- 现代浏览器（推荐 Chrome / Edge / Firefox 最新版）
+
+## 安装步骤
+
+选择你偏好的 Python 虚拟环境管理工具：
+
+<Tabs>
+  <Tab label="Conda（推荐）">
+
+1. 下载并安装 [Miniconda](https://docs.conda.io/en/latest/miniconda.html)（根据操作系统选择对应安装包）。
+
+:::tip
+如果你的设备是 macOS Intel 芯片，请下载 [Intel x86_64 版本的 Miniconda](https://repo.anaconda.com/miniconda/)；Windows 用户可在 Anaconda Prompt 中执行以下命令。
+:::
+
+2. 创建并激活 Python 3.11 环境（过程中遇到提示输入 `y` 确认）：
 
 ```bash
 conda create -n labelu python=3.11
-```
-
-:::tip
-Windows 平台可在 Anaconda Prompt 程序中运行以上命令。
-:::
-
-3. 激活环境：
-
-```bash
 conda activate labelu
 ```
 
-4. 安装 LabelU：
+3. 安装 LabelU：
 
 ```bash
 pip install labelu
 ```
 
+  </Tab>
+  <Tab label="Python venv">
+
+1. 确认本机已安装 Python 3.11 及以上版本：
+
+```bash
+python3 --version
+```
+
+2. 创建并激活虚拟环境：
+
+```bash
+python3 -m venv .venv
+
+# macOS / Linux
+source .venv/bin/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+```
+
+3. 安装 LabelU：
+
+```bash
+pip install labelu
+```
+
+  </Tab>
+</Tabs>
+
 :::info
-安装测试版本：`pip install --extra-index-url https://test.pypi.org/simple/ labelu==<测试版本号>`，最新测试版本可在 [test.pypi.org](https://test.pypi.org/project/labelu/#history) 查看。
+- 如需使用 MySQL 数据库，可安装可选依赖：`pip install "labelu[mysql]"`（详见 [使用 MySQL](/guide/migrate-to-mysql)）。
+- 如需体验测试版本，可执行：`pip install --extra-index-url https://test.pypi.org/simple/ labelu==<测试版本号>`，最新测试版本号可在 [test.pypi.org](https://test.pypi.org/project/labelu/#history) 查看。
 :::
 
-5. 运行 LabelU：
+## 启动服务
+
+在激活的虚拟环境中运行：
 
 ```bash
 labelu
 ```
-:::tip
 
-如果通过这种方式部署在云服务器，需要设置 `--host` 参数为 `0.0.0.0`：
+服务启动后，在浏览器中访问 [http://localhost:8000/](http://localhost:8000/) 即可使用 LabelU。
+
+默认情况下，SQLite 数据库文件（`labelu.sqlite`）与上传的媒体文件会保存在当前用户的本地应用数据目录中（Linux 为 `~/.local/share/labelu`，macOS 为 `~/Library/Application Support/labelu`，Windows 为 `%LOCALAPPDATA%\labelu`），可通过 `BASE_DATA_DIR` 环境变量自定义，详见 [部署说明](/guide/deploy)。
+
+## 命令行参数
+
+`labelu` 启动命令支持以下常用参数：
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--host` | `localhost` | 服务监听地址。仅本机访问时保持默认；供局域网或远程访问时需设为 `0.0.0.0` |
+| `--port` | `8000` | 服务监听端口 |
+| `--media-host` | `http://localhost:8000` | 生成媒体文件访问 URL 时使用的对外基础地址 |
+
+:::warning 注意 `--media-host` 会覆盖环境变量 `MEDIA_HOST`
+直接运行 `labelu` CLI 时，命令行参数 `--media-host`（默认值 `http://localhost:8000`）**会无条件覆盖**环境变量 `MEDIA_HOST`。
+
+因此，在局域网主机或云服务器上通过 CLI 启动 LabelU 时，**必须同时显式传入 `--host` 和 `--media-host`**，否则远端浏览器加载图片、视频或音频时仍会请求 `http://localhost:8000` 而失败：
 
 ```bash
-labelu --host 0.0.0.0
+labelu --host 0.0.0.0 --media-host http://<你的服务器IP或域名>:8000
 ```
 
+如果同时使用端口映射或反向代理，请将 `--media-host` 设置为浏览器实际访问的外部 URL（例如 `https://labelu.example.com`）。
 :::
-
-6. 打开浏览器，访问 [http://localhost:8000/](http://localhost:8000/) 即可使用 LabelU。
