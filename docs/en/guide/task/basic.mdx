@@ -1,15 +1,33 @@
-# Basic config
+# Basic Config
 
-1. Click on the "New Task" button on the "Task List" home page to jump to the "Basic Configuration" page of "New Task".
+The first step in creating an annotation task is configuring its basic details and selecting the media type.
 
-![](/en/no-task.png)
+## Steps
 
-2. Fill in the "Task Name", check the "Data Type" (you can choose from image, video, or audio), optionally fill in the "Task Description" and "Task Tips". Then click the "Next" button in the upper right corner to save the basic configuration information and enter the "Data Import" page. 
+1. On the **Tasks** home page, click **Create Task** to open the **Basic configuration** page.
 
-![](/en/task-basic-config.png)
+![Create Task button on the Tasks home page](/en/no-task.png)
+
+2. Fill in the task configuration fields, then click **Next** in the upper-right corner to save and proceed to **Upload data**.
+
+![Task basic configuration form](/en/task-basic-config.png)
+
+## Field Reference
+
+| Field | Required | Limits / Options | Description |
+| --- | --- | --- | --- |
+| Task name | Yes | Up to 50 characters | Display name used to identify the task in the task list |
+| Media type | Yes | Image, Video, Audio | Determines supported media formats and available annotation tools |
+| Description | No | Up to 500 characters | Optional background notes, dataset scope, or task goals |
+| Task tips | No | Up to 1,000 characters | Guidelines and instructions shown to annotators |
 
 :::tip
-The "Task Tips" filled in will be displayed in the upper right corner of the "Start Annotation" page to provide tips for the annotator. Annotators can click the "Task Tips" button to view the information filled in during basic configuration.
+**Task tips** appear in the upper-right corner of the annotation workspace. Annotators can click the **Task tips** button at any time while labeling to view these instructions.
 :::
 
+## Next Step
 
+After saving the basic configuration, import your dataset using either method:
+
+- [Data Upload](/en/guide/task/upload): Upload local files, folders, and pre-annotation files
+- [S3 Data Source Import](/en/guide/task/datasource): Import media directly from AWS S3, MinIO, Alibaba Cloud OSS, or other S3-compatible storage

@@ -1,85 +1,82 @@
 # AI Auto-Annotation
 
-LabelU supports integrating AI model services to automatically annotate image data. AI-generated pre-annotations can serve as a starting point for manual annotation, significantly improving annotation efficiency.
+LabelU supports connecting external AI model services to automatically annotate image datasets. AI-generated predictions are loaded as pre-annotations, providing a fast starting point for human review and refinement.
 
 ## Overview
 
-- Currently only supports auto-annotation for **image tasks**
-- Supported annotation tools: Rectangle (rectTool), Polygon (polygonTool)
-- AI annotation results are presented as pre-annotations that annotators can modify and refine
-- Supports "Only keep configured labels" option — when enabled, only results matching task labels are returned; when disabled, the model detects all objects freely
-- Supports **single-image annotation** (per-image on annotation page) and **batch annotation** (one-click annotation for all unannotated samples on the sample list page)
+- Currently supports auto-annotation for **image tasks** only
+- Built-in reference model servers implement **Bounding Box (`rectTool`)** and **Polygon (`polygonTool`)**; LabelU's backend protocol also supports **Point (`pointTool`)** and **Line (`lineTool`)** for custom model integrations
+- AI outputs are stored as pre-annotations that annotators can adjust without overwriting manual work
+- Includes an **Only keep configured labels** toggle — enabled by default to filter predictions to task labels, or disabled for unconstrained detection (note: SAM 3 always prompts per configured label and does not run unconstrained detection)
+- Supports both **single-image annotation** (on the annotation workspace) and **batch annotation** (one-click background processing for all unannotated samples from the sample list page)
 
 ## Architecture
 
-![](/assets/arch.png)
+![AI auto-annotation system architecture](/assets/arch.png)
 
 Workflow:
-1. User triggers AI annotation from the frontend (single or batch)
-2. LabelU backend assembles the request (image URL, label list, constraints) and sends it to the model server via HTTP POST
-3. Model server downloads the image and runs inference, returning detection/segmentation results
-4. LabelU backend converts results into pre-annotation format and saves to database
+1. The user triggers AI annotation from the frontend (single image or batch)
+2. LabelU backend assembles the request (image URL, configured labels, constraints) and sends an HTTP `POST` to the model server
+3. The model server downloads the image, runs inference, and returns detection/segmentation results
+4. LabelU backend normalizes the results into pre-annotation format and saves them to the database
 
-:::warning Network Requirements
-The model server must be able to access image URLs provided by LabelU. If LabelU and the model server are deployed on different machines, ensure the model server can reach the `MEDIA_HOST` address over the network.
+:::warning Network & `MEDIA_HOST` Requirements
+The model server must be able to reach the image URLs provided by LabelU.
+
+- When launching via CLI, the `--media-host` option defaults to `http://localhost:8000` and **overrides the `MEDIA_HOST` environment variable**.
+- When LabelU and the model server run on different hosts or containers, start LabelU with explicit flags:
+  ```bash
+  labelu --host 0.0.0.0 --media-host http://<labelu-host>:8000
+  ```
+- If images are stored in global S3 storage or an S3 Data Source, ensure the model server can access those presigned S3 URLs.
 :::
 
 ## Prerequisites
 
-AI auto-annotation requires the following configuration by an administrator:
+An administrator must configure the following environment variables on the LabelU server and restart it to activate AI auto-annotation.
 
 ### Environment Variables
 
-Set the following environment variables when deploying LabelU:
-
 | Variable | Description | Default |
-|----------|-------------|---------|
+| --- | --- | --- |
 | `AI_AUTO_LABEL_ENABLED` | Enable AI auto-annotation | `false` |
-| `AI_MODEL_ENDPOINT` | AI model service URL (root path) | None |
-| `AI_MODEL_TIMEOUT_SECONDS` | Model request timeout (seconds) | `60` |
-| `AI_PROVIDER` | AI service provider identifier | None |
-| `AI_MODEL_NAME` | Model name identifier | None |
+| `AI_MODEL_ENDPOINT` | AI model service URL (root path, e.g., `http://localhost:5000/`) | Empty (`""`) |
+| `AI_MODEL_TIMEOUT_SECONDS` | Model request timeout in seconds | `300` |
+| `AI_PROVIDER` | AI service provider identifier | `local_http` |
+| `AI_MODEL_NAME` | Fallback model name identifier when omitted by the model response | Empty (`""`) |
+| `AI_IMAGE_URL_EXPIRE_SECONDS` | Presigned image URL expiry (seconds) sent to the model server when using global S3 storage (`STORAGE_BACKEND=s3`) | `300` |
 
 ### Annotation Configuration Requirements
 
-The task's annotation configuration must include at least one supported annotation tool (Rectangle or Polygon) with label attributes configured. The AI model generates annotation results based on these labels.
+The task must have at least one supported image annotation tool configured (Rectangle or Polygon for built-in servers; Point and Line are also supported by custom model servers) with label attributes defined. The model uses those labels as prompts and output targets.
 
 ## Model Deployment
 
-LabelU provides three open-source reference model server implementations, all following the same unified API protocol.
+LabelU provides three open-source reference model servers under `model_server/`, all implementing the same HTTP API protocol.
 
-### System Requirements
+### Comparison & System Requirements
 
-| Resource | Florence-2 | GroundingDINO + EfficientSAM | SAM 3 |
-|----------|-----------|------------------------------|-------|
+| Metric | Florence-2 | GroundingDINO + SAM ViT-B | SAM 3 |
+| --- | --- | --- | --- |
+| Architecture | Single model (detect + segment pipeline) | Two-stage pipeline (`grounding-dino-tiny` + `facebook/sam-vit-base`) | Unified single model |
+| Open vocabulary | Yes | Yes | Yes (4M+ concepts) |
+| Detection (`rectTool`) | Fair | Good | Good |
+| Segmentation (`polygonTool`) | Supported | High precision | Highest precision |
+| Min VRAM | ~4 GB | ~4 GB | ~8 GB |
+| CPU support | Yes (slow) | Not recommended | Not supported |
+| Model size | ~500 MB | ~900 MB | ~1.7 GB |
+| RAM | ≥ 8 GB | ≥ 8 GB | ≥ 16 GB |
+| Disk (incl. cache) | ≥ 2 GB | ≥ 3 GB | ≥ 5 GB |
 | Python | 3.8+ | 3.8+ | **3.12+** |
 | PyTorch | 2.1+ | 2.1+ | **2.7+** |
 | CUDA | Optional | Recommended | **12.6+ (required)** |
-| GPU Compute | Any | Any | **SM 80+ (Ampere/Ada)** |
-| Min VRAM | ~4GB | ~4GB | ~8GB |
-| Model Size | ~500MB | ~900MB | ~1.7GB |
-| RAM | ≥8GB | ≥8GB | ≥16GB |
-| Disk | ≥2GB (incl. model cache) | ≥3GB (incl. model cache) | ≥5GB (incl. model cache) |
-
-### Comparison
-
-| | Florence-2 | GroundingDINO + EfficientSAM | SAM 3 |
-|---|---|---|---|
-| Architecture | Single model (detect + segment) | Two models in pipeline | Single unified model |
-| Open vocabulary | Yes | Yes | Yes (4M+ concepts) |
-| Detection (rectTool) | Fair | Good | Good |
-| Segmentation (polygonTool) | Supported | High precision | Highest precision |
-| Min VRAM | ~4GB | ~4GB | ~8GB |
-| CPU support | Yes (slow) | Not recommended | Not supported |
-| Model size | ~500MB | ~900MB | ~1.7GB |
-| Python | 3.8+ | 3.8+ | 3.12+ |
-| CUDA | Optional | Recommended | 12.6+ (required) |
+| GPU Compute | Any | Any | **SM 80+ (Ampere / Ada)** |
 
 **Recommendations**:
 
-- High-end GPU (4090/A100) → **SAM 3** (best quality, single model simplicity)
-- Mid-range GPU (1660/2060) → **GroundingDINO + EfficientSAM**
-- CPU only or low VRAM → **Florence-2**
+- High-end GPU (4090 / A100) → **SAM 3** (best quality, simplest single-model architecture)
+- Mid-range GPU (1660 / 2060) → **GroundingDINO + SAM ViT-B**
+- CPU-only or low VRAM → **Florence-2**
 
 ### Installation & Startup
 
@@ -89,9 +86,12 @@ LabelU provides three open-source reference model server implementations, all fo
 cd model_server/florence2
 pip install -r requirements.txt
 python server.py --device cpu --port 5000
+
+# Optional: choose a different checkpoint (default: microsoft/Florence-2-base)
+python server.py --device cuda --port 5000 --model microsoft/Florence-2-large
 ```
 
-#### GroundingDINO + EfficientSAM
+#### GroundingDINO + SAM ViT-B
 
 ```bash
 cd model_server/grounding_dino_sam
@@ -100,14 +100,19 @@ python server.py --device cuda --port 5000
 
 # Detection only (skip SAM to save VRAM)
 python server.py --device cuda --port 5000 --no-sam
+
+# Optional: tune detection thresholds (both default to 0.25)
+python server.py --device cuda --port 5000 --box-threshold 0.3 --text-threshold 0.25
 ```
 
 #### SAM 3
 
+SAM 3 requires Python 3.12+, CUDA 12.6+, an SM 80+ GPU (Ampere/Ada), and `git` (to install the `sam3` package from GitHub):
+
 ```bash
-# Requires Python 3.12+, CUDA 12.6+, SM 80+ GPU (Ampere/Ada)
 conda create -n sam3 python=3.12
 conda activate sam3
+pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 
 cd model_server/sam3
 pip install -r requirements.txt
@@ -117,120 +122,137 @@ python server.py --device cuda --port 5000
 ### Docker Deployment
 
 ```bash
-# Florence-2
+# Florence-2 (pre-downloads model weights during docker build)
 cd model_server/florence2
 docker build -t labelu-florence2 .
 docker run -p 5000:5000 labelu-florence2
 
-# GroundingDINO + EfficientSAM (GPU)
+# GroundingDINO + SAM ViT-B (GPU, pre-downloads model weights during docker build)
 cd model_server/grounding_dino_sam
 docker build -t labelu-dino-sam .
 docker run --gpus all -p 5000:5000 labelu-dino-sam python server.py --device cuda
 
-# SAM 3 (GPU, CUDA 12.6+)
+# SAM 3 (GPU, CUDA 12.6+, downloads weights on first container startup)
 cd model_server/sam3
 docker build -t labelu-sam3 .
 docker run --gpus all -p 5000:5000 labelu-sam3
 ```
 
-:::tip First-Time Startup
-The first time you start a model server, it will automatically download model weights from HuggingFace. Download time depends on your network speed. Model weights are cached locally (usually at `~/.cache/huggingface/`) and won't need to be downloaded again on subsequent starts.
-
-If your network is restricted, you can manually download the models in advance and set the `HF_HOME` environment variable to specify the cache directory.
+:::tip Model Weight Downloads & Caching
+- The `florence2` and `grounding_dino_sam` Dockerfiles pre-download HuggingFace weights at `docker build` time.
+- Running `python server.py` directly or starting the `sam3` container for the first time downloads weights on startup and caches them locally (default: `~/.cache/huggingface/`).
+- In restricted network environments, pre-download weights and set `HF_HOME` to point to the cache directory.
 :::
 
 ### Verify Deployment
 
-After the model server starts successfully, verify with the health check endpoint:
+Once the model server is running, verify readiness via its health endpoint:
 
 ```bash
 curl http://localhost:5000/health
 ```
 
-A `200` status code indicates the model is loaded and ready.
+An HTTP `200` response indicates the model is loaded and ready.
 
 ### Configure LabelU Connection
 
-Once the model server is ready, configure the connection in LabelU's `.env` file or environment variables:
+:::info Loading Environment Variables
+The LabelU CLI does **not** automatically load `.env` files. Export variables in your shell (or pass them inline) when starting via CLI, or pass `--env-file .env` / `environment` entries when running with Docker.
+:::
+
+**Local CLI startup example:**
 
 ```bash
-AI_AUTO_LABEL_ENABLED=true
-AI_MODEL_ENDPOINT=http://localhost:5000/
-AI_MODEL_TIMEOUT_SECONDS=300
-AI_PROVIDER=labelu
-AI_MODEL_NAME=florence-2-base     # or grounding-dino-tiny+efficient-sam / sam3
+export AI_AUTO_LABEL_ENABLED=true
+export AI_MODEL_ENDPOINT=http://localhost:5000/
+export AI_MODEL_TIMEOUT_SECONDS=300
+export AI_PROVIDER=local_http
+export AI_MODEL_NAME=florence-2-base   # or grounding-dino-tiny+sam-vit-base / sam3
+
+labelu
 ```
 
-After restarting LabelU, the AI annotation button will appear on image task annotation pages and sample list pages.
+**Cross-host / cross-container example** (explicit `--media-host` prevents the CLI default `http://localhost:8000` from overriding `MEDIA_HOST`):
+
+```bash
+labelu --host 0.0.0.0 --media-host http://<labelu-host>:8000
+```
+
+The AI Annotate buttons are visible by default on image tasks; restarting LabelU after enabling `AI_AUTO_LABEL_ENABLED=true` and `AI_MODEL_ENDPOINT` activates the backend capability.
 
 ## Usage
 
 ### Single-Image AI Annotation
 
-1. Enter the image annotation page
-2. Click the "AI Annotate" button in the top-right toolbar
+1. Open an image annotation page
+2. Click **AI Annotate** in the upper-right toolbar
 
-![florence2](/assets/ai-annotation.jpeg)
+![AI Annotate button in the image annotation toolbar](/assets/ai-annotation.jpeg)
 
-3. The system sends the current image and task configuration to the AI model for inference
-4. After the model returns results, annotations are automatically displayed on the image
+3. LabelU sends the current image URL and task labels to the AI model server
+4. Once inference finishes, predictions appear automatically on the canvas
 
-![](/assets/ai-annotation-result.jpeg)
-> 目标检测，使用 florence2 模型标注
+![Object detection pre-annotations generated by Florence-2](/assets/ai-annotation-result.jpeg)
+> Object detection with Florence-2
 
-![](/assets/ai-annotation-segment.jpeg)
-> 目标分割，使用 florence2 模型标注
+![Object segmentation pre-annotations generated by Florence-2](/assets/ai-annotation-segment.jpeg)
+> Object segmentation with Florence-2
 
 ### Batch AI Annotation
 
-For tasks with many samples, you can annotate all unannotated samples with one click:
+For tasks with many images, you can auto-annotate all unannotated samples at once:
 
-1. On the **sample list page**, click the "Batch AI Annotate" button in the bottom toolbar
-2. The system creates a background job that calls the AI model for each sample
-3. A real-time progress bar shows success count, failure count, and total
-4. After completion, the sample list refreshes automatically; annotators can enter the annotation page to review and correct AI-generated pre-annotations
+1. On the **sample list page**, click **Batch AI Annotate** in the bottom toolbar
+2. LabelU starts a background job that calls the model server sequentially for each unannotated sample
+3. A real-time progress indicator displays succeeded, failed, and total counts
+4. Once finished, the sample list refreshes automatically and annotators can review and refine the pre-annotations
 
 :::info
-Batch annotation only processes **unannotated** (NEW state) samples. Already annotated or skipped samples will not be overwritten.
+Batch annotation only processes **unannotated** (`NEW`) samples. Already annotated or skipped samples are never overwritten.
 :::
 
 ### "Only Keep Configured Labels" Option
 
-Click the dropdown arrow on the right side of the AI Annotate button to toggle this option:
+Click the dropdown arrow next to the **AI Annotate** button to toggle this option:
 
-- **Enabled** (default): Only keeps detection results matching the label names in the task configuration
-- **Disabled**: The model freely detects all objects; label names are auto-generated by the model
+- **Enabled** (default): Keeps only predictions whose labels match your task configuration
+- **Disabled**: Lets the model detect any object freely with model-generated label names
 
-This setting is automatically persisted and retained after page refresh. Batch annotation also follows this setting.
+This preference persists across page reloads and also applies to batch annotation.
+
+:::note SAM 3 Filtering Behavior
+Because the SAM 3 reference server runs text-prompted inference once per configured label in `labels`, disabling **Only keep configured labels** (`filter_by_labels=false`) does not perform unconstrained open-set detection on SAM 3 — it still only detects the configured labels.
+:::
 
 ### Result Handling
 
-- AI annotation results are loaded as **pre-annotations** that annotators can adjust directly
-- Clicking "AI Annotate" again will overwrite previous AI annotation results
-- Manual annotations are not affected; AI annotation results are stored independently
+- AI results are loaded as **pre-annotations** so annotators can directly adjust or confirm them
+- Clicking **AI Annotate** again overwrites previous AI-generated pre-annotations for that sample
+- Existing manual annotations remain unaffected; AI pre-annotations are stored separately
 
 :::tip
-AI annotation results are provided as references. It is recommended that annotators review and correct the results to ensure annotation quality.
+AI-generated annotations are intended as a starting point. Always have annotators review and refine predictions to ensure dataset quality.
 :::
 
 ## Error Handling
 
-You may encounter the following messages when using AI annotation:
+Common error codes and messages when using AI auto-annotation:
 
-| Error Message | Description | Solution |
-|---------------|-------------|----------|
-| AI annotation is not enabled | AI annotation is disabled | Contact admin to set `AI_AUTO_LABEL_ENABLED=true` |
-| AI annotation only supports image tasks | Unsupported media type | AI annotation only works with image tasks |
-| No annotation tools with labels configured | No tools configured | Add supported tools with label attributes in annotation config |
-| AI model endpoint is not configured | Model URL not set | Contact admin to set `AI_MODEL_ENDPOINT` |
-| AI model service request failed | Model service error | Check if the model service is running properly |
-| No unannotated samples | No samples to annotate | All samples are already annotated (batch mode) |
+| Error Code | Error Message | Description | Resolution |
+| --- | --- | --- | --- |
+| `56000` | `AI annotation is not enabled. Set AI_AUTO_LABEL_ENABLED=true to activate` | Feature disabled | Set `AI_AUTO_LABEL_ENABLED=true` and restart LabelU |
+| `56001` | `AI annotation only supports image tasks` | Unsupported media type | Use AI auto-annotation only on image tasks |
+| `56002` | `No annotation tools with labels configured for AI annotation` | No supported tools/labels configured | Add a supported tool with label attributes in Annotation Config |
+| `56003` | `AI model service request failed` | Model server request error | Verify the model server is running and can reach `--media-host` |
+| `56004` | `AI model endpoint is not configured. Set AI_MODEL_ENDPOINT in settings` | Endpoint unset | Set `AI_MODEL_ENDPOINT` and restart LabelU |
+| `56005` | `AI model returned an unsupported tool type in response` | Unsupported `toolName` returned | Ensure custom model responses only use protocol-supported tool names |
+| `56006` | `No unannotated samples found for batch auto-label` | No `NEW` samples left | All samples in the task are already annotated or skipped |
 
 ## Model Service API Protocol
 
-To integrate a custom model, simply implement the following HTTP API protocol.
+To integrate a custom model, implement the following HTTP API contract.
 
-### POST /
+### `POST /`
 
 **Request:**
 
@@ -252,17 +274,17 @@ To integrate a custom model, simply implement the following HTTP API protocol.
 }
 ```
 
-**Constraints fields:**
+**`constraints` fields:**
 
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `allowed_tools` | string[] | [] | Restrict returned tool types; empty means no restriction |
-| `max_results_per_label` | int | 100 | Maximum results per label |
-| `filter_by_labels` | bool | false | Whether to filter out results not matching the labels list |
+| Field | Type | Description |
+| --- | --- | --- |
+| `allowed_tools` | `string[]` | Allowed output tool types; empty means unrestricted |
+| `max_results_per_label` | `int` | Maximum predictions returned per label (LabelU sends `100` by default) |
+| `filter_by_labels` | `bool` | Whether to filter out labels not in `labels`. LabelU backend sends `true` by default; reference servers fall back to `false` if omitted in direct API calls |
 
-`filter_by_labels` explained:
-- `false`: Model returns everything it detects; label names serve as prompt hints only
-- `true`: Only returns results matching configured label names
+`filter_by_labels` semantics:
+- `true`: Return only predictions matching configured label names
+- `false`: Return all detected objects; configured labels act as prompt hints only (except SAM 3, which always prompts per configured label)
 
 **Response:**
 
@@ -295,15 +317,19 @@ To integrate a custom model, simply implement the following HTTP API protocol.
 }
 ```
 
-### GET /health
+### `GET /health`
 
-Returns model loading status for health checking.
+Returns model readiness metadata for health checks.
 
-### Result Fields by Tool
+### `result` Schema by Tool
 
-| Tool | Result format |
-|------|--------------|
-| rectTool | `{ "x", "y", "width", "height" }` |
-| polygonTool | `{ "type": "line", "points": [{"x", "y"}, ...] }` |
+The three built-in reference servers implement `rectTool` and `polygonTool`, while LabelU's backend protocol also accepts `pointTool` and `lineTool` from custom model servers:
 
-Optional common fields: `score` (confidence score)
+| Tool | Support | `result` Format |
+| --- | --- | --- |
+| `rectTool` | Built-in servers & custom models | `{ "x": 120, "y": 80, "width": 260, "height": 140 }` |
+| `polygonTool` | Built-in servers & custom models | `{ "type": "line", "points": [{ "x": 50, "y": 100 }, ...] }` |
+| `pointTool` | Custom model protocol | `{ "x": 120, "y": 80 }` |
+| `lineTool` | Custom model protocol | `{ "type": "line", "points": [{ "x": 50, "y": 100 }, ...] }` |
+
+Optional common field: `score` (confidence score, stored under `attributes.score`).

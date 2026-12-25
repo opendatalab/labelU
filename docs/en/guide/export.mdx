@@ -1,20 +1,50 @@
 # Export Annotations
 
-LabelU supports exporting annotation data in various formats, making it convenient for users to use annotation data in different scenarios.
+LabelU supports exporting annotations into a wide range of dataset formats so you can feed labeled data directly into training and analytics pipelines.
+
+## Format Comparison
+
+| Format | Supported Media | Supported Tools | Output Artifact | Typical Use Case |
+| --- | --- | --- | --- | --- |
+| **JSON** | Image, Video, Audio | All global & annotation tools | `.json` | Default LabelU format; preserves full metadata and can be re-imported as pre-annotations |
+| **XML** | Image, Video, Audio<sup>1</sup> | Image tools (`rectTool`, `polygonTool`, `pointTool`, `lineTool`, `cuboidTool`) + Global (`tagTool`, `textTool`) | `.xml` | Structured XML ingestion (excludes video/audio timeline tools and `relationTool`) |
+| **CSV** | Image (single annotation tool) | Single tool: `rectTool`, `polygonTool`, `pointTool`, `lineTool`, or `cuboidTool` | `.zip` (`task-{id}-csv.zip`, one `.csv` per sample) | Spreadsheets and tabular/pandas workflows |
+| **COCO** | Image | `rectTool`, `polygonTool` only | `.json` | Object detection & instance segmentation (MMDetection, Detectron2, etc.) |
+| **Mask** | Image (`polygonTool` only) | `polygonTool` only | `.zip` (`task-{id}-mask.zip`: `colors.json` + RGB/grayscale mask PNGs) | Semantic & instance segmentation masks |
+| **YOLO** | Image (`rectTool` only) | `rectTool` only | `.zip` (`task-{id}-yolo.zip`: `classes.txt` + per-sample `.txt`) | YOLO object detection training<sup>2</sup> |
+| **TFRecord** | Image | `rectTool`, `lineTool`, `polygonTool`, `pointTool`, `cuboidTool`, `tagTool`, `textTool` | `.zip` (`task-{id}-tfrecord.zip`, one `.tfrecord` per sample) | TensorFlow training pipelines<sup>2</sup> |
+| **Pascal VOC** | Image (`rectTool` only) | `rectTool` only | `.zip` (`task-{id}-pascal-voc.zip`, one `.xml` per sample) | Classic VOC object detection (`truncated` / `difficult`) |
+| **LabelMe** | Image | `rectTool`, `polygonTool`, `pointTool`, `lineTool` (`linestrip`) | `.zip` (`task-{id}-label-me.zip`, one `.json` per sample with base64 image) | Interoperability with LabelMe<sup>2</sup> |
+
+> <sup>1</sup> Although XML is selectable on video and audio tasks, it only serializes global tags/text and image tools; use **JSON** for video/audio segment and timestamp annotations.  
+> <sup>2</sup> `YOLO`, `LabelMe`, and `TFRecord` read raw image files from local disk; see the S3 note below.
+
+## Asynchronous Export
+
+LabelU executes exports **asynchronously via background jobs**. When you click **Export** from the task list or **Batch export** from the sample list and choose a format, the backend builds the archive in a background worker while the frontend polls job status and automatically triggers a file download upon completion — preventing HTTP timeouts on large datasets.
 
 :::info
-Starting from version v1.1.0, the filenames of samples in the exported annotation files will not include prefixes. The original intention was to avoid filename duplication; now, filename conflicts will cause the upload to fail.
+- Starting from `v1.1.0`, exported sample filenames no longer include random prefixes (filename conflicts under the same task path now fail on upload instead).
+- The export dialog automatically filters available formats based on your task's media type and configured tools.
+:::
+
+:::note Limitations for S3 Data Source Samples
+The `YOLO`, `LabelMe`, and `TFRecord` converters currently read raw image files directly from the server's local `MEDIA_ROOT` directory (to compute rotated dimensions, encode base64 `imageData`, or embed image bytes). As a result, **samples imported exclusively as remote references via S3 Data Sources cannot currently be exported directly in those 3 formats**. Use `JSON`, `COCO`, `Mask`, `Pascal VOC`, `CSV`, or `XML` for S3-referenced datasets.
 :::
 
 ## JSON
 
-> Supports images, videos, and audio
+> Supports Image, Video, and Audio (all annotation tools)
 
-JSON format is the default export format of LabelU, supporting the export of annotation data for images, videos, and audio. For detailed format, refer to [Annotation Format - JSON Pre-annotation](/schema/pre-annotation/json).
+JSON is LabelU's default export format, preserving all annotations, global tags, and metadata, and can be re-imported directly as pre-annotations. See [Pre-annotation Format - JSON](/en/schema/pre-annotation/json) for the full schema.
 
 ## XML
 
-> Supports images, videos, and audio
+> Supports image tools (`rectTool`, `polygonTool`, `pointTool`, `lineTool`, `cuboidTool`) and global tools (`tagTool`, `textTool`)
+
+:::note
+The XML exporter does **not** serialize video/audio timeline tools (`videoSegmentTool`, `videoFrameTool`, `audioSegmentTool`, `audioFrameTool`) or `relationTool`. Use **JSON** if your task relies on those tools.
+:::
 
 Example:
 
@@ -23,7 +53,7 @@ Example:
 <root>
   <sample>
     <id>773</id>
-    <folder>/Users/youname/Library/Application Support/labelu/media</folder>
+    <folder>/path/to/labelu/media</folder>
     <path>upload/277/57c82ae6-2018.jpg</path>
     <fileName>57c82ae6-2018.jpg</fileName>
     <result>
@@ -34,10 +64,10 @@ Example:
         <object>
           <toolName>rectTool</toolName>
           <result>
-            <x>61.82131661442006</x>
-            <y>53.946185997910135</y>
-            <width>210.0919540229885</width>
-            <height>205.56844305120165</height>
+            <x>61.82</x>
+            <y>53.95</y>
+            <width>210.09</width>
+            <height>205.57</height>
             <label>label-1</label>
             <order>1</order>
             <attributes />
@@ -51,123 +81,119 @@ Example:
 
 ## CSV
 
-> Only supports image annotations with a single annotation tool
+> Image tasks configured with a single annotation tool (`rectTool`, `polygonTool`, `pointTool`, `lineTool`, or `cuboidTool`)
 
-Example:
+CSV export produces a `task-{id}-csv.zip` archive containing one `.csv` file per valid sample.
 
-```csv title="task-name.csv"
+Example (Bounding Box):
+
+```csv title="57c82ae6-2018.csv"
 tool_name,label,label_text,x,y,width,height,attributes,order
-rectTool,label-1,label-1,59.37397310283619,49.79279958727368,212.84475544654453,103.16854120486352,"0, 0, I am description-1",1
-rectTool,label-1,label-1,59.56744730525572,163.03303996537298,204.22043257564826,97.59722021834268,"1, 1, I am description-2",2
+rectTool,label-1,label-1,59.37,49.79,212.84,103.17,"0, 0, I am description-1",1
+rectTool,label-1,label-1,59.57,163.03,204.22,97.60,"1, 1, I am description-2",2
 ```
 
 ## COCO
 
-> Images (object detection, instance segmentation, keypoint detection)
+> Images (object detection `rectTool` and instance segmentation `polygonTool` only)
 
 Example:
 
 ```json title="task-name.json"
 {
-	"images": [
-		{
-			"id": 773,
-			"fileName": "57c82ae6-2018.jpg",
-			"width": 321,
-			"height": 481,
-			"valid": true,
-			"rotate": 90
-		}
-	],
-	"annotations": [
-		{
-			"image_id": 773,
-			"id": 0,
-			"iscrowd": 0,
-			"segmentation": [],
-			"area": 21958.88292252593,
-			"bbox": [
-				59.37397310283619, 49.79279958727368, 212.84475544654453,
-				103.16854120486352
-			],
-			"category_id": 0,
-			"order": 1
-		},
-		{
-			"image_id": 773,
-			"id": 1,
-			"iscrowd": 0,
-			"segmentation": [],
-			"area": 19931.346531170748,
-			"bbox": [
-				59.56744730525572, 163.03303996537298, 204.22043257564826,
-				97.59722021834268
-			],
-			"category_id": 0,
-			"order": 2
-		}
-	],
-	"categories": [
-		{ "id": 0, "name": "label-1", "supercategory": "" },
-		{ "id": 1, "name": "text-label-1", "supercategory": "" }
-	]
+  "images": [
+    {
+      "id": 773,
+      "fileName": "57c82ae6-2018.jpg",
+      "width": 321,
+      "height": 481,
+      "valid": true,
+      "rotate": 90
+    }
+  ],
+  "annotations": [
+    {
+      "image_id": 773,
+      "id": 0,
+      "iscrowd": 0,
+      "segmentation": [],
+      "area": 21958.88,
+      "bbox": [59.37, 49.79, 212.84, 103.17],
+      "category_id": 0,
+      "order": 1
+    },
+    {
+      "image_id": 773,
+      "id": 1,
+      "iscrowd": 0,
+      "segmentation": [],
+      "area": 19931.35,
+      "bbox": [59.57, 163.03, 204.22, 97.60],
+      "category_id": 0,
+      "order": 2
+    }
+  ],
+  "categories": [
+    { "id": 0, "name": "label-1", "supercategory": "" },
+    { "id": 1, "name": "text-label-1", "supercategory": "" }
+  ]
 }
 ```
 
 ## Mask
 
-> Images (instance segmentation)
+> Images (polygon instance segmentation `polygonTool` only)
 
-Mask export generates a zip file that includes:
+Mask export generates a `task-{id}-mask.zip` archive containing:
 
-- `colors.json`, containing color information for each category
-- `{sample-name}-segmentation.png`, multi-channel mask image
-- `{sample-name}-trainids.png`, single-channel mask image
+- `colors.json`: Maps each polygon instance index to its RGB color and label attribute
+- `{sample-name}-segmentation.png`: Multi-channel RGB color mask image
+- `{sample-name}-trainIds.png`: Single-channel 8-bit grayscale mask image
 
 Example:
 
-![polygon-annotation-mask](/en/polygon-annotation.png)
+![Original polygon annotations on the image](/en/polygon-annotation.png)
 
 ```json title="colors.json"
 [
-	{
-		"color": "rgb(128,0,0)",
-		"colorList": [128, 0, 0, 255],
-		"trainIds": 1,
-		"attribute": "camera"
-	},
-	{
-		"color": "rgb(0,128,0)",
-		"colorList": [0, 128, 0, 255],
-		"trainIds": 2,
-		"attribute": "phone"
-	},
-	{
-		"color": "rgb(128,128,0)",
-		"colorList": [128, 128, 0, 255],
-		"trainIds": 3,
-		"attribute": "map"
-	}
+  {
+    "color": "rgb(128,0,0)",
+    "colorList": [128, 0, 0, 255],
+    "trainIds": 1,
+    "attribute": "camera"
+  },
+  {
+    "color": "rgb(0,128,0)",
+    "colorList": [0, 128, 0, 255],
+    "trainIds": 2,
+    "attribute": "phone"
+  },
+  {
+    "color": "rgb(128,128,0)",
+    "colorList": [128, 128, 0, 255],
+    "trainIds": 3,
+    "attribute": "map"
+  }
 ]
 ```
 
-Multi-channel mask image:
+Multi-channel RGB mask image:
 
-![Multi-channel mask image](/en/polygon-mask-segmentation.png)
+![Multi-channel RGB segmentation mask output](/en/polygon-mask-segmentation.png)
 
-Single-channel mask image:
+Single-channel grayscale mask image:
 
-![Single-channel mask image](/en/polygon-mask-trainIds.png)
+![Single-channel grayscale trainIds mask output](/en/polygon-mask-trainIds.png)
 
 :::tip
-Grayscale image, starting from 0, each category's grayscale value + 1, supports up to 255 categories. It is difficult to distinguish with the naked eye when there are few categories.
+`{sample-name}-trainIds.png` is an 8-bit grayscale image where pixel value `0` represents background and values `1..N` correspond to each polygon instance index (`trainIds` mapped to `attribute` in `colors.json`). Up to 255 non-background values are supported per image; with few instances, low pixel values appear nearly black to the naked eye.
 :::
 
 ## YOLO
 
-> Images (object detection)
+> Images (object detection `rectTool` only; requires local image files)
 
-YOLO format export generates a zip file containing a `classes.txt` file and one or more txt files named after the sample names.
+YOLO export produces a `task-{id}-yolo.zip` archive containing `classes.txt` and one `{sample-name}.txt` file per valid sample (each line contains normalized `class_id x_center y_center width height`).
 
 Example:
 
@@ -178,36 +204,36 @@ text-label-1
 
 ```txt title="57c82ae6-2018.txt" {1}
 # rotate: 90
-0 0.3446909580584375 0.31581641803646554 0.4425046890780551 0.32139732462574305
-0 0.3361281987382117 0.6599116824752159 0.42457470389947666 0.30404118448081835
+0 0.3447 0.3158 0.4425 0.3214
+0 0.3361 0.6599 0.4246 0.3040
 ```
 
 :::info
-If the sample has a rotation angle during annotation, the txt file exported in YOLO format will include a comment like `# rotate: 90`, indicating the rotation angle of the sample.
+If an image was rotated during annotation, the exported `.txt` file includes a `# rotate: 90` comment on the first line and computes normalized coordinates against the rotated dimensions.
 :::
 
 ## TFRecord
 
-> Images (object detection, instance segmentation, keypoint detection)
+> Images (`rectTool`, `lineTool`, `polygonTool`, `pointTool`, `cuboidTool`, `tagTool`, `textTool`; requires local image files)
 
-A dataset format for the TensorFlow framework, containing images and annotation information, can be directly used for training models.
+Binary dataset format for TensorFlow pipelines. Exports `task-{id}-tfrecord.zip` containing one `{sample-name}.tfrecord` file per valid sample, bundling raw image bytes together with normalized annotation features.
 
 :::info
-In LabelU, rotated images will also be saved as rotated in the TFRecord format export.
+Images rotated in LabelU are saved in their rotated orientation inside the exported TFRecord files.
 :::
 
 ## Pascal VOC
 
-> Images (object detection)
+> Images (object detection `rectTool` only)
 
-The exported zip file contains multiple xml files, each corresponding to the annotation information of a sample.
+Pascal VOC export generates a `task-{id}-pascal-voc.zip` archive containing one `.xml` file per sample.
 
 Example:
 
 ```xml title="57c82ae6-2018.xml"
 <?xml version='1.0' encoding='utf-8'?>
 <annotation>
-  <folder>/Users/gary/Library/Application Support/labelu/media</folder>
+  <folder>/path/to/labelu/media</folder>
   <filename>57c82ae6-2018.jpg</filename>
   <path>upload/277/57c82ae6-2018.jpg</path>
   <size>
@@ -221,10 +247,10 @@ Example:
     <truncated>0</truncated>
     <difficult>0</difficult>
     <bndbox>
-      <xmin>59.37397310283619</xmin>
-      <ymin>49.79279958727368</ymin>
-      <xmax>272.2187285493807</xmax>
-      <ymax>152.9613407921372</ymax>
+      <xmin>59.37</xmin>
+      <ymin>49.79</ymin>
+      <xmax>272.22</xmax>
+      <ymax>152.96</ymax>
     </bndbox>
   </object>
   <object>
@@ -232,31 +258,39 @@ Example:
     <truncated>1</truncated>
     <difficult>1</difficult>
     <bndbox>
-      <xmin>59.56744730525572</xmin>
-      <ymin>163.03303996537298</xmin>
-      <xmax>263.787879880904</xmax>
-      <ymax>260.6302601837157</ymax>
+      <xmin>59.57</xmin>
+      <ymin>163.03</ymin>
+      <xmax>263.79</xmax>
+      <ymax>260.63</ymax>
     </bndbox>
   </object>
 </annotation>
 ```
 
 :::tip
-The `truncated` and `difficult` fields are unique to the Pascal VOC annotation format; in LabelU annotation configuration, you need to configure the corresponding label attributes in the label configuration to export these two fields.
+`truncated` and `difficult` are Pascal VOC-specific fields. Add label attributes with saved values (`value`) named `truncated` and `difficult` in your Annotation Config to populate them automatically during export.
 
 Configuration example:
-![Label Configuration](/en/pascal-voc-config.png)
+![Pascal VOC label attribute configuration](/en/pascal-voc-config.png)
 
-Annotation effect:
-![Annotation Effect](/en/pascal-voc-annotation.png)
+Annotation view:
+![Pascal VOC attribute selection during annotation](/en/pascal-voc-annotation.png)
 :::
 
 ## LabelMe
 
-Compatible with LabelMe annotation format.
+> Images (`rectTool`, `polygonTool`, `pointTool`, `lineTool`; requires local image files)
+
+LabelMe-compatible export generates a `task-{id}-label-me.zip` archive containing one `.json` file per sample (with base64-encoded `imageData`).
 
 :::note
-The annotation tools in LabelU are not fully compatible with the LabelMe annotation format, only supporting the export of annotation data for bounding boxes, polygons, and key points.
+LabelMe export supports the following 4 tools:
+- Bounding Box (`rectTool` → `rectangle`)
+- Polygon (`polygonTool` → `polygon`)
+- Point (`pointTool` → `point`)
+- Line (`lineTool` → `linestrip`)
+
+Cuboid (`cuboidTool`), Bezier curves (`spline`), and Relation (`relationTool`) are not supported.
 :::
 
-![LabelMe](/en/labelme-image.png)
+![Exported LabelMe JSON opened in LabelMe](/en/labelme-image.png)

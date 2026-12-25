@@ -1,87 +1,93 @@
 # S3 Data Source Import
 
-In addition to uploading local files, LabelU supports importing data from S3-compatible object storage services (such as AWS S3, MinIO, Alibaba Cloud OSS, etc.).
+In addition to local file uploads, LabelU supports importing datasets directly from S3-compatible object storage services (such as AWS S3, MinIO, and Alibaba Cloud OSS). S3 import stores references to remote objects without copying source files to LabelU's local storage.
 
 ## Create a Data Source
 
-Before importing data, you need to create a data source connection.
+Before importing data, configure a data source connection on the **Data Sources** page.
 
-### Access Data Source Management
+### Open Data Source Management
 
-Click the "Data Sources" menu in the top navigation bar to access the data source management page.
+Click **Data Sources** in the top navigation bar to open the data source management page.
 
-![](/en/datasource-entry.png)
+![Data Sources entry in the top navigation bar](/en/datasource-entry.png)
 
 ### Create a New Data Source
 
-Click the "New Data Source" button and fill in the following configuration:
+Click **Create Data Source** and fill in the configuration fields:
 
-| Field | Description | Required |
-|-------|-------------|----------|
-| Name | Data source name for identification | Yes |
-| Endpoint | S3 service URL, e.g. `https://s3.amazonaws.com` | Yes |
-| Region | Region, e.g. `us-east-1` | No |
-| Bucket | Storage bucket name | Yes |
-| Prefix | Path prefix to limit the file browsing scope | No |
-| Access Key ID | Access key ID | Yes |
-| Secret Access Key | Secret access key | Yes |
-| Path Style | Whether to use path-style access (required for self-hosted storage like MinIO) | No |
-| Use SSL | Whether to use HTTPS connection | No |
-| Presign Expiry | Presigned URL expiry time in seconds (default: 3600) | No |
+| Field | Description | Required | Default |
+| --- | --- | --- | --- |
+| Name | Display name for the data source (up to 128 characters) | Yes | — |
+| Endpoint | S3 service URL, e.g., `https://s3.amazonaws.com` or a self-hosted MinIO URL. Optional for standard AWS S3; required for custom S3-compatible stores such as MinIO or Alibaba Cloud OSS | No | — |
+| Region | Storage region, e.g., `us-east-1` | No | — |
+| Bucket | Storage bucket name | Yes | — |
+| Prefix | Default path prefix (e.g., `data/`) to scope file browsing | No | Empty |
+| Access Key ID | Access key ID | Yes | — |
+| Secret Access Key | Secret access key | Yes | — |
+| Path Style | Use path-style addressing (typically required for self-hosted storage like MinIO) | No | `false` |
+| Use SSL | Connect over HTTPS | No | `true` |
+| URL Expiry (seconds) | Presigned preview URL lifetime; valid range is **`60–86400`** seconds (up to 24 hours) | No | `3600` |
 
-![](/en/datasource-list.png)
+![Data source list and configuration modal](/en/datasource-list.png)
 
-:::tip
-- For self-hosted storage services like MinIO, enable the "Path Style" option
-- Access Key and Secret Key are stored encrypted
+:::warning Always set a fixed `PASSWORD_SECRET_KEY` in production
+`Access Key ID` and `Secret Access Key` are encrypted using Fernet symmetric encryption with a key derived from `PASSWORD_SECRET_KEY`. **In production, always configure a fixed `PASSWORD_SECRET_KEY` environment variable** (for example, generated with `openssl rand -hex 32`).
+
+If `PASSWORD_SECRET_KEY` is unset, LabelU generates a new random key on every restart, which will prevent existing S3 data source credentials from being decrypted.
 :::
 
-## Import Files from Data Source
+:::info Security Validation & Ownership Privacy
+- **SSRF Endpoint Validation**: `Endpoint` must be a resolvable `http://` or `https://` URL. Link-local addresses (cloud metadata `169.254.0.0/16`, `fe80::/10`), RFC 6598 shared address space (`100.64.0.0/10`, including Alibaba/Tencent cloud metadata `100.100.100.200`), multicast, reserved, and unspecified addresses are **always blocked**.
+- **Private Network Control (`ALLOW_PRIVATE_S3_ENDPOINT`)**: Private network (RFC 1918 / ULA) and loopback endpoints are controlled by `ALLOW_PRIVATE_S3_ENDPOINT` (default: `true` to support on-premise MinIO/S3-compatible deployments). Set `ALLOW_PRIVATE_S3_ENDPOINT=false` to restrict endpoints to public hosts only.
+- **Owner Privacy**: Data sources are private to their creator — only the user who created a data source can view, edit, delete, browse, or import from it. Once files are imported into a task, task collaborators can still preview those samples via presigned URLs.
+:::
 
-After creating a task, you can import files from an S3 data source in the "Data Import" step.
+## Import Files from a Data Source
 
-### Open S3 Import Dialog
+After creating a task, you can import files from a configured S3 data source on the **Upload data** step.
 
-On the data import page, click the "S3 Import" button to open the import dialog.
+### Open the S3 Import Dialog
 
-{/* TODO: Screenshot - S3 Import button on data import page */}
+On the **Upload data** page, locate the **Import from S3** section and click **Browse S3 Files**. Select a configured data source from the dropdown (or click **Manage Data Sources** to configure one in a new tab). LabelU automatically lists matching files under that data source.
 
-### Select Data Source
-
-Select a previously created data source in the dialog. The system will automatically list the files under that data source.
-
-![](/en/datasource-import.png)
+![S3 file browser and import dialog](/en/datasource-import.png)
 
 ### Browse and Import
 
-Two import methods are supported:
+The dialog supports directory navigation and **Load More** pagination, with two import modes:
 
 #### Method 1: Import Selected
 
 1. Check the files you want to import in the file list
-2. Click the "Import Selected" button at the bottom
-3. Only checked files will be imported
+2. Click **Import Selected** at the bottom
+3. Only the checked files are imported
 
 #### Method 2: Import All
 
-1. After selecting a data source, no need to check individual files
-2. Click the "Import All" button at the bottom
-3. The system will automatically import all files matching the media type under the current path
+1. Select a data source and optionally navigate to a target subfolder
+2. Without selecting individual files, click **Import All** at the bottom
+3. LabelU automatically lists and imports all files matching the task's media type under the current path prefix
 
-:::info
-- The "Import All" feature automatically filters files by extension based on the task's media type (e.g., image tasks only import jpg, png, etc.)
-- Maximum of 10,000 files per import
-- Files with duplicate names that have already been imported will not be imported again
+:::info Import Behavior
+- **Reference-only (no file copy)**: S3 import stores object references without copying source files to LabelU's local storage. Deleting a sample in LabelU does **not** delete the source object from your S3 bucket.
+- **Automatic media filtering**: Both browsing and **Import All** automatically filter by extensions matching the task's media type (Image: `jpg`, `jpeg`, `png`, `bmp`, `gif`, `webp`; Video: `mp4`; Audio: `mp3`, `wav`, `ogg`, `m4a`).
+- **Per-import limit**: Up to **10,000** files per import.
+- **No automatic deduplication**: S3 import currently does **not** deduplicate already-imported object keys or filenames. Re-importing the same files will create duplicate samples in the task, so avoid selecting files that were already imported.
 :::
 
 ### Import Results
 
-After successful import, files will appear in the upload list on the data import page with a "Success" status.
+After a successful import, the imported files appear in the upload queue on the **Upload data** page with an **Upload success** status.
 
-## File Preview
+## File Preview & CORS
 
-Files imported from S3 can be previewed normally in both the sample list and annotation pages. The system automatically generates time-limited presigned URLs for file access.
+Files imported from S3 are previewed in the sample list and annotation workspace using dynamically generated presigned URLs. Their lifetime is controlled by **URL Expiry (seconds)** in the data source configuration — refresh the page to obtain fresh URLs after expiration.
 
-:::note
-The presigned URL expiry is determined by the "Presign Expiry" setting in the data source configuration. Refresh the page after expiry to obtain new URLs.
+:::tip Configure CORS on Your S3 Bucket
+Because the browser loads images, videos, and audio directly from presigned S3 URLs (and canvas annotation requires cross-origin image access), make sure your S3 bucket has CORS rules allowing `GET` and `HEAD` requests from your LabelU web origin.
 :::
+
+## Next Step
+
+Once your data is imported, proceed to [Annotation Config](/en/guide/task/config) to configure annotation tools and labels. For details on how S3-referenced samples behave across export formats, see [Export Annotations](/en/guide/export).

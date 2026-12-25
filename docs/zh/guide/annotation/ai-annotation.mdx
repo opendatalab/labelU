@@ -5,14 +5,14 @@ LabelU 支持接入 AI 模型服务，对图片数据进行自动标注。AI 自
 ## 功能说明
 
 - 目前仅支持**图片任务**的自动标注
-- 支持的标注工具：拉框（rectTool）、多边形（polygonTool）
+- 内置参考模型服务支持的标注工具：**拉框（`rectTool`）**、**多边形（`polygonTool`）**；若接入自定义模型服务，后端协议同时支持**标点（`pointTool`）**与**标线（`lineTool`）**
 - AI 标注结果以预标注形式呈现，标注人员可在此基础上修改和完善
-- 支持「只保留配置标签」选项——开启后仅返回与任务标签匹配的结果，关闭后模型自由检测所有目标
+- 支持「只保留配置标签」选项——开启后（默认）仅返回与任务标签匹配的结果，关闭后由模型自由检测（注：SAM 3 按配置标签逐个 prompt，关闭该选项不会进行无约束全量检测）
 - 支持**单张标注**（标注页面逐张操作）和**批量标注**（样本列表页一键标注所有未标注样本）
 
 ## 整体架构
 
-![](/assets/arch.png)
+![AI 自动标注整体架构图](/assets/arch.png)
 
 工作流程：
 1. 用户在前端触发 AI 标注（单张或批量）
@@ -20,65 +20,62 @@ LabelU 支持接入 AI 模型服务，对图片数据进行自动标注。AI 自
 3. 模型服务下载图片并执行推理，返回检测/分割结果
 4. LabelU 后端将结果转换为预标注格式并保存到数据库
 
-:::warning 网络要求
-模型服务需要能够访问 LabelU 提供的图片 URL。如果 LabelU 与模型服务部署在不同机器上，请确保模型服务能通过网络访问 `MEDIA_HOST` 配置的地址。
+:::warning 网络与 `MEDIA_HOST` 要求
+模型服务需要能够访问 LabelU 提供的图片 URL。
+
+- 如果通过 CLI 启动 LabelU，`labelu` 的 `--media-host` 参数默认值为 `http://localhost:8000`，**会覆盖环境变量 `MEDIA_HOST`**。
+- 当 LabelU 与模型服务部署在不同机器或容器时，请使用显式启动参数：
+  ```bash
+  labelu --host 0.0.0.0 --media-host http://<labelu-host>:8000
+  ```
+- 若图片来自全局 S3 存储或 S3 数据源，请确保模型服务所在环境能够访问对应的预签名 S3 URL。
 :::
 
 ## 前置配置
 
-AI 自动标注需要管理员进行以下配置后方可使用：
+AI 自动标注需要管理员在服务端配置以下环境变量并重启 LabelU 后方可生效：
 
 ### 环境变量
 
-在部署 LabelU 时设置以下环境变量：
-
 | 环境变量 | 说明 | 默认值 |
-|---------|------|--------|
+| --- | --- | --- |
 | `AI_AUTO_LABEL_ENABLED` | 是否启用 AI 自动标注 | `false` |
-| `AI_MODEL_ENDPOINT` | AI 模型服务地址（根路径） | 无 |
-| `AI_MODEL_TIMEOUT_SECONDS` | 模型请求超时时间（秒） | `60` |
-| `AI_PROVIDER` | AI 服务提供商标识 | 无 |
-| `AI_MODEL_NAME` | 模型名称标识 | 无 |
+| `AI_MODEL_ENDPOINT` | AI 模型服务地址（根路径，如 `http://localhost:5000/`） | 空（`""`） |
+| `AI_MODEL_TIMEOUT_SECONDS` | 模型请求超时时间（秒） | `300` |
+| `AI_PROVIDER` | AI 服务提供商标识 | `local_http` |
+| `AI_MODEL_NAME` | 模型名称标识（响应未返回 `model` 时的兜底值） | 空（`""`） |
+| `AI_IMAGE_URL_EXPIRE_SECONDS` | 使用全局 S3 存储（`STORAGE_BACKEND=s3`）时，发给模型服务的图片预签名 URL 有效期（秒） | `300` |
 
 ### 标注配置要求
 
-任务的标注配置中至少需要一个支持的标注工具（拉框、多边形），且工具下需配置标签属性（attributes），AI 模型会根据这些标签生成对应的标注结果。
+任务的标注配置中至少需要一个支持的图片标注工具（内置模型支持拉框、多边形；自定义模型还支持标点、标线），且工具下需配置标签（`attributes`），AI 模型会根据这些标签生成对应的标注结果。
 
 ## 模型部署
 
-LabelU 提供三套开源参考模型服务，均实现统一的 API 协议，开箱即用。
+LabelU 在仓库 `model_server/` 目录下提供三套开源参考模型服务，均实现统一的 API 协议，开箱即用。
 
-### 系统要求
+### 方案对比与系统要求
 
-| 资源 | Florence-2 | GroundingDINO + EfficientSAM | SAM 3 |
-|------|-----------|------------------------------|-------|
+| 对比项 | Florence-2 | GroundingDINO + SAM ViT-B | SAM 3 |
+| --- | --- | --- | --- |
+| 架构 | 单模型（检测 + 分割分步） | 两模型串联（`grounding-dino-tiny` + `facebook/sam-vit-base`） | 单模型统一 |
+| 开放词汇 | 支持 | 支持 | 支持（400 万+ 概念） |
+| 检测 (`rectTool`) | 一般 | 很好 | 很好 |
+| 分割 (`polygonTool`) | 支持 | 精度高 | 精度最高 |
+| 最低显存 | ~4 GB | ~4 GB | ~8 GB |
+| CPU 可用 | 可以（较慢） | 不推荐 | 不支持 |
+| 模型大小 | ~500 MB | ~900 MB | ~1.7 GB |
+| 内存 | ≥ 8 GB | ≥ 8 GB | ≥ 16 GB |
+| 磁盘（含缓存） | ≥ 2 GB | ≥ 3 GB | ≥ 5 GB |
 | Python | 3.8+ | 3.8+ | **3.12+** |
 | PyTorch | 2.1+ | 2.1+ | **2.7+** |
 | CUDA | 可选 | 推荐 | **12.6+（必须）** |
-| GPU 算力 | 无限制 | 无限制 | **SM 80+（Ampere/Ada）** |
-| 最低显存 | ~4GB | ~4GB | ~8GB |
-| 模型大小 | ~500MB | ~900MB | ~1.7GB |
-| 内存 | ≥8GB | ≥8GB | ≥16GB |
-| 磁盘 | ≥2GB（含模型缓存） | ≥3GB（含模型缓存） | ≥5GB（含模型缓存） |
-
-### 方案对比
-
-| | Florence-2 | GroundingDINO + EfficientSAM | SAM 3 |
-|---|---|---|---|
-| 架构 | 单模型（检测+分割分步） | 两模型串联 | 单模型统一 |
-| 开放词汇 | 支持 | 支持 | 支持（400万+概念） |
-| 检测 (rectTool) | 一般 | 很好 | 很好 |
-| 分割 (polygonTool) | 支持 | 精度高 | 精度最高 |
-| 最低显存 | ~4GB | ~4GB | ~8GB |
-| CPU 可用 | 可以（较慢） | 不推荐 | 不支持 |
-| 模型大小 | ~500MB | ~900MB | ~1.7GB |
-| Python 要求 | 3.8+ | 3.8+ | 3.12+ |
-| CUDA 要求 | 可选 | 推荐 | 12.6+（必须） |
+| GPU 算力 | 无限制 | 无限制 | **SM 80+（Ampere / Ada）** |
 
 **推荐选择**：
 
-- 有 4090/A100 等高端 GPU → **SAM 3**（质量最好，单模型最简单）
-- 有中端 GPU（如 1660/2060） → **GroundingDINO + EfficientSAM**
+- 有 4090 / A100 等高端 GPU → **SAM 3**（质量最好，单模型最简单）
+- 有中端 GPU（如 1660 / 2060） → **GroundingDINO + SAM ViT-B**
 - 只有 CPU 或显存紧张 → **Florence-2**
 
 ### 安装与启动
@@ -89,9 +86,12 @@ LabelU 提供三套开源参考模型服务，均实现统一的 API 协议，�
 cd model_server/florence2
 pip install -r requirements.txt
 python server.py --device cpu --port 5000
+
+# 可选：指定其他模型权重（默认 microsoft/Florence-2-base）
+python server.py --device cuda --port 5000 --model microsoft/Florence-2-large
 ```
 
-#### GroundingDINO + EfficientSAM
+#### GroundingDINO + SAM ViT-B
 
 ```bash
 cd model_server/grounding_dino_sam
@@ -100,14 +100,19 @@ python server.py --device cuda --port 5000
 
 # 仅检测（不加载 SAM，节省显存）
 python server.py --device cuda --port 5000 --no-sam
+
+# 可选：调整检测置信度阈值（默认均为 0.25）
+python server.py --device cuda --port 5000 --box-threshold 0.3 --text-threshold 0.25
 ```
 
 #### SAM 3
 
+SAM 3 需要 Python 3.12+、CUDA 12.6+、SM 80+ GPU，并且系统需安装 `git`（用于从 GitHub 安装 `sam3` 包）：
+
 ```bash
-# 需要 Python 3.12+, CUDA 12.6+, SM 80+ GPU (Ampere/Ada)
 conda create -n sam3 python=3.12
 conda activate sam3
+pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 
 cd model_server/sam3
 pip install -r requirements.txt
@@ -117,26 +122,26 @@ python server.py --device cuda --port 5000
 ### Docker 部署
 
 ```bash
-# Florence-2
+# Florence-2（构建镜像时自动预下载模型权重）
 cd model_server/florence2
 docker build -t labelu-florence2 .
 docker run -p 5000:5000 labelu-florence2
 
-# GroundingDINO + EfficientSAM (GPU)
+# GroundingDINO + SAM ViT-B (GPU，构建镜像时自动预下载模型权重)
 cd model_server/grounding_dino_sam
 docker build -t labelu-dino-sam .
 docker run --gpus all -p 5000:5000 labelu-dino-sam python server.py --device cuda
 
-# SAM 3 (GPU, CUDA 12.6+)
+# SAM 3 (GPU, CUDA 12.6+，首次启动容器时下载权重)
 cd model_server/sam3
 docker build -t labelu-sam3 .
 docker run --gpus all -p 5000:5000 labelu-sam3
 ```
 
-:::tip 首次启动
-首次启动模型服务时会自动从 HuggingFace 下载模型权重，下载时间取决于网络速度。模型权重会缓存到本地（通常在 `~/.cache/huggingface/`），后续启动无需重复下载。
-
-如果网络受限，可以提前手动下载模型并配置 `HF_HOME` 环境变量指定缓存目录。
+:::tip 模型权重下载与缓存
+- 使用 Docker 构建 `florence2` 和 `grounding_dino_sam` 镜像时，Dockerfile 会在 `docker build` 阶段自动从 HuggingFace 预下载模型权重。
+- 直接运行 `python server.py` 或首次启动 `sam3` 容器时，会在启动阶段自动下载权重并缓存到本地（默认 `~/.cache/huggingface/`），后续启动无需重复下载。
+- 如网络受限，可提前下载模型权重并通过 `HF_HOME` 环境变量指定缓存目录。
 :::
 
 ### 验证部署
@@ -151,17 +156,29 @@ curl http://localhost:5000/health
 
 ### 配置 LabelU 连接
 
-模型服务就绪后，在 LabelU 的 `.env` 文件或环境变量中配置连接信息：
+:::info 环境变量加载说明
+LabelU CLI 启动时**不会自动读取 `.env` 文件**。通过 CLI 启动时请在 Shell 中导出环境变量（或在命令前内联传入）；使用 Docker 部署时可通过 `--env-file .env` 或 `docker-compose.yml` 中的 `environment` 传入。
+:::
+
+**本机 CLI 启动示例**：
 
 ```bash
-AI_AUTO_LABEL_ENABLED=true
-AI_MODEL_ENDPOINT=http://localhost:5000/
-AI_MODEL_TIMEOUT_SECONDS=300
-AI_PROVIDER=labelu
-AI_MODEL_NAME=florence-2-base     # 或 grounding-dino-tiny+efficient-sam / sam3
+export AI_AUTO_LABEL_ENABLED=true
+export AI_MODEL_ENDPOINT=http://localhost:5000/
+export AI_MODEL_TIMEOUT_SECONDS=300
+export AI_PROVIDER=local_http
+export AI_MODEL_NAME=florence-2-base   # 或 grounding-dino-tiny+sam-vit-base / sam3
+
+labelu
 ```
 
-重启 LabelU 后，图片任务的标注页面和样本列表页面将显示 AI 标注按钮。
+**跨主机 / 跨容器部署示例**（显式指定 `--media-host`，避免默认的 `http://localhost:8000` 覆盖 `MEDIA_HOST`）：
+
+```bash
+labelu --host 0.0.0.0 --media-host http://<labelu-host>:8000
+```
+
+前端在图片任务的标注页面与样本列表页面默认展示 AI 标注按钮；配置 `AI_AUTO_LABEL_ENABLED=true` 及 `AI_MODEL_ENDPOINT` 并重启 LabelU 后，后端自动标注能力即正式激活。
 
 ## 使用方式
 
@@ -170,16 +187,16 @@ AI_MODEL_NAME=florence-2-base     # 或 grounding-dino-tiny+efficient-sam / sam3
 1. 进入图片标注页面
 2. 在右上角工具栏中，点击「AI 标注」按钮
 
-![florence2](/assets/ai-annotation.jpeg)
+![标注页面右上角 AI 标注按钮](/assets/ai-annotation.jpeg)
 
 3. 系统会将当前图片和任务配置发送给 AI 模型进行推理
 4. 等待模型返回结果后，标注会自动展示在图片上
 
-![](/assets/ai-annotation-result.jpeg)
-> 目标检测，使用 florence2 模型标注
+![使用 Florence-2 模型进行目标检测的预标注效果](/assets/ai-annotation-result.jpeg)
+> 目标检测，使用 Florence-2 模型标注
 
-![](/assets/ai-annotation-segment.jpeg)
-> 目标分割，使用 florence2 模型标注
+![使用 Florence-2 模型进行目标分割的预标注效果](/assets/ai-annotation-segment.jpeg)
+> 目标分割，使用 Florence-2 模型标注
 
 ### 批量 AI 标注
 
@@ -191,7 +208,7 @@ AI_MODEL_NAME=florence-2-base     # 或 grounding-dino-tiny+efficient-sam / sam3
 4. 标注完成后自动刷新样本列表，标注人员可进入标注页面查看和修正 AI 生成的预标注
 
 :::info
-批量标注仅对**未标注**（NEW 状态）的样本生效，已标注或已跳过的样本不会被覆盖。
+批量标注仅对**未标注**（`NEW` 状态）的样本生效，已标注或已跳过的样本不会被覆盖。
 :::
 
 ### 「只保留配置标签」选项
@@ -202,6 +219,10 @@ AI_MODEL_NAME=florence-2-base     # 或 grounding-dino-tiny+efficient-sam / sam3
 - **关闭**：模型自由检测所有目标，标签名由模型自动生成
 
 此设置会自动持久化，刷新页面后保留。批量标注同样遵循此设置。
+
+:::note SAM 3 的过滤行为说明
+SAM 3 参考服务每次会针对任务配置的每个标签分别发起文本提示（text prompt），因此即使关闭「只保留配置标签」（`filter_by_labels=false`），SAM 3 也不会执行无约束的全目标检测，而仅返回已配置标签的检测与分割结果。
+:::
 
 ### 结果处理
 
@@ -215,22 +236,23 @@ AI 标注结果仅作为参考，建议标注人员对结果进行人工审核�
 
 ## 错误处理
 
-使用 AI 标注时可能遇到以下提示：
+使用 AI 标注时可能遇到以下错误码与提示：
 
-| 错误提示 | 说明 | 解决方案 |
-|---------|------|---------|
-| AI annotation is not enabled | AI 标注未启用 | 联系管理员设置 `AI_AUTO_LABEL_ENABLED=true` |
-| AI annotation only supports image tasks | 不支持的媒体类型 | AI 标注仅支持图片任务 |
-| No annotation tools with labels configured | 未配置标注工具 | 在标注配置中添加支持的工具并配置标签 |
-| AI model endpoint is not configured | 模型地址未配置 | 联系管理员设置 `AI_MODEL_ENDPOINT` |
-| AI model service request failed | 模型服务请求失败 | 检查模型服务是否正常运行 |
-| No unannotated samples | 无未标注的样本 | 批量标注时，所有样本均已标注 |
+| 错误码 | 错误提示 | 说明 | 解决方案 |
+| --- | --- | --- | --- |
+| `56000` | `AI annotation is not enabled. Set AI_AUTO_LABEL_ENABLED=true to activate` | AI 标注未启用 | 设置 `AI_AUTO_LABEL_ENABLED=true` 并重启 LabelU |
+| `56001` | `AI annotation only supports image tasks` | 不支持的媒体类型 | AI 标注仅支持图片任务 |
+| `56002` | `No annotation tools with labels configured for AI annotation` | 未配置标注工具或标签 | 在标注配置中添加支持的工具并配置标签 |
+| `56003` | `AI model service request failed` | 模型服务请求失败 | 检查模型服务是否正常运行、网络及 `--media-host` 是否可达 |
+| `56004` | `AI model endpoint is not configured. Set AI_MODEL_ENDPOINT in settings` | 模型地址未配置 | 设置 `AI_MODEL_ENDPOINT` 并重启 LabelU |
+| `56005` | `AI model returned an unsupported tool type in response` | 模型返回了不支持的工具类型 | 检查自定义模型服务返回的 `toolName` 是否在协议支持的 4 种工具范围内 |
+| `56006` | `No unannotated samples found for batch auto-label` | 无未标注的样本 | 批量标注时，任务下所有样本均已标注或跳过 |
 
 ## 模型服务 API 协议
 
 如需接入自定义模型，只需实现以下 HTTP API 协议即可。
 
-### POST /
+### `POST /`
 
 **请求：**
 
@@ -252,17 +274,17 @@ AI 标注结果仅作为参考，建议标注人员对结果进行人工审核�
 }
 ```
 
-**constraints 字段说明：**
+**`constraints` 字段说明：**
 
-| 字段 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `allowed_tools` | string[] | [] | 限制返回的工具类型，为空不限制 |
-| `max_results_per_label` | int | 100 | 每个标签最多返回的结果数 |
-| `filter_by_labels` | bool | false | 是否过滤掉不在 labels 列表中的检测结果 |
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `allowed_tools` | `string[]` | 限制返回的工具类型，为空数组时不限制 |
+| `max_results_per_label` | `int` | 每个标签最多返回的结果数（LabelU 默认发送 `100`） |
+| `filter_by_labels` | `bool` | 是否仅保留与 `labels` 列表匹配的检测结果。LabelU 后端默认发送 `true`；参考模型服务在字段缺失时回退为 `false` |
 
-`filter_by_labels` 说明：
-- `false`：模型检测到什么就返回什么，标签名作为 prompt 提示但不做过滤
+`filter_by_labels` 行为约定：
 - `true`：仅返回与配置标签名匹配的结果
+- `false`：模型检测到什么就返回什么，标签名仅作为 prompt 提示（SAM 3 除外，其始终按 `labels` 逐项提示）
 
 **响应：**
 
@@ -295,15 +317,19 @@ AI 标注结果仅作为参考，建议标注人员对结果进行人工审核�
 }
 ```
 
-### GET /health
+### `GET /health`
 
 返回模型加载状态，用于健康检查。
 
-### 各工具的 result 字段
+### 各工具的 `result` 字段
 
-| 工具 | result 格式 |
-|------|------------|
-| rectTool | `{ "x", "y", "width", "height" }` |
-| polygonTool | `{ "type": "line", "points": [{"x", "y"}, ...] }` |
+三套内置参考模型服务实现了 `rectTool` 与 `polygonTool`；LabelU 后端协议同时支持自定义模型返回 `pointTool` 与 `lineTool`：
 
-可选公共字段：`score`（置信度分数）
+| 工具 | 支持范围 | `result` 格式 |
+| --- | --- | --- |
+| `rectTool` | 内置参考服务 & 自定义模型 | `{ "x": 120, "y": 80, "width": 260, "height": 140 }` |
+| `polygonTool` | 内置参考服务 & 自定义模型 | `{ "type": "line", "points": [{ "x": 50, "y": 100 }, ...] }` |
+| `pointTool` | 自定义模型协议 | `{ "x": 120, "y": 80 }` |
+| `lineTool` | 自定义模型协议 | `{ "type": "line", "points": [{ "x": 50, "y": 100 }, ...] }` |
+
+可选公共字段：`score`（置信度分数，会被写入结果的 `attributes.score` 字段）。

@@ -1,71 +1,104 @@
 # 导出标注
 
-LabelU 支持多种标注格式数据导出，方便用户在不同场景下使用标注数据。
+LabelU 支持将标注结果导出为多种主流数据集格式，方便直接对接模型训练与数据分析流水线。
+
+## 格式快速对比
+
+| 格式 | 支持数据类型 | 支持的标注工具 | 导出产物 | 典型场景 |
+| --- | --- | --- | --- | --- |
+| **JSON** | 图片、视频、音频 | 全部全局工具与标记工具 | `.json` | LabelU 默认标准格式；保留完整标注与元数据，支持再次作为预标注导入 |
+| **XML** | 图片、视频、音频<sup>1</sup> | 图片标记工具（拉框、多边形、标点、标线、立体框）+ 全局工具（标签分类、文本描述） | `.xml` | 结构化 XML 解析流水线（不导出视频/音频时间轴工具与关联关系） |
+| **CSV** | 图片（单一标记工具） | 单一标记工具：`rectTool`、`polygonTool`、`pointTool`、`lineTool` 或 `cuboidTool` | `.zip`（`task-{id}-csv.zip`，每样本一个 `.csv`） | 电子表格与 pandas 表格分析 |
+| **COCO** | 图片 | 仅 `rectTool`、`polygonTool` | `.json` | 目标检测与实例分割（MMDetection、Detectron2 等） |
+| **Mask** | 图片（仅多边形） | 仅 `polygonTool` | `.zip`（`task-{id}-mask.zip`：`colors.json` + RGB/灰度 Mask PNG） | 语义分割与实例分割掩码训练 |
+| **YOLO** | 图片（仅拉框） | 仅 `rectTool` | `.zip`（`task-{id}-yolo.zip`：`classes.txt` + 每样本 `.txt`） | YOLO 系列目标检测训练<sup>2</sup> |
+| **TFRecord** | 图片 | `rectTool`、`lineTool`、`polygonTool`、`pointTool`、`cuboidTool`、`tagTool`、`textTool` | `.zip`（`task-{id}-tfrecord.zip`，每样本一个 `.tfrecord`） | TensorFlow 训练流水线<sup>2</sup> |
+| **Pascal VOC** | 图片（仅拉框） | 仅 `rectTool` | `.zip`（`task-{id}-pascal-voc.zip`，每样本一个 `.xml`） | 经典 VOC 目标检测（支持 `truncated` / `difficult`） |
+| **LabelMe** | 图片 | `rectTool`、`polygonTool`、`pointTool`、`lineTool`（`linestrip`） | `.zip`（`task-{id}-label-me.zip`，每样本一个含 base64 图片的 `.json`） | 兼容 LabelMe 工具链<sup>2</sup> |
+
+> <sup>1</sup> XML 格式虽在视频、音频任务中也可选，但仅序列化全局标签/文本与图片工具；视频/音频的片段分割与时间戳工具请使用 **JSON** 格式导出。  
+> <sup>2</sup> `YOLO`、`LabelMe` 与 `TFRecord` 导出需读取本地原始图片文件，详见下方说明。
+
+## 异步导出机制
+
+LabelU 采用**异步后台任务**执行数据导出：在任务列表页点击「数据导出」或在样本列表页点击「批量导出」并选择格式后，后端会在后台线程中打包生成导出文件，前端自动轮询任务进度并在完成后触发浏览器下载，避免大数据集导出时发生请求超时。
 
 :::info
-v1.1.0 版本开始，导出的标注文件中 sample 的文件名将不包含前缀，原本用意是为了避免文件名重复；现改为文件名冲突将上传失败。
+- 自 `v1.1.0` 起，导出的标注文件中样本文件名不再附加随机前缀（原本用于避免重名，现改为同路径重名上传失败）。
+- 前端导出弹窗会根据当前任务的数据类型和已配置工具自动筛选可用导出格式。
+:::
+
+:::note S3 数据源样本的导出限制
+`YOLO`、`LabelMe` 与 `TFRecord` 三种格式在转换时会直接从服务端本地 `MEDIA_ROOT` 目录读取原始图像文件（分别用于读取旋转后尺寸、生成 base64 `imageData` 以及嵌入图片字节流）。因此，**仅通过 S3 数据源引用导入（本地无副本）的样本目前不支持这三种格式的直接导出**，请改用 `JSON`、`COCO`、`Mask`、`Pascal VOC`、`CSV` 或 `XML` 格式。
 :::
 
 ## JSON
 
-  > 支持图片、视频、音频
+> 支持图片、视频、音频（全部标注工具）
 
-  json 格式是 LabelU 默认的导出格式，支持图片、视频、音频的标注数据导出。详细格式参考 [标注格式 - JSON 预标注](/schema/pre-annotation/json)。
+JSON 是 LabelU 默认的导出格式，保留完整的任务标注结果、元信息与全局标签，且可直接作为预标注文件重新导入。详细字段结构请参考 [预标注格式 - JSON](/schema/pre-annotation/json)。
 
 ## XML
 
-  > 支持图片、视频、音频
+> 支持图片标记工具（拉框、多边形、标点、标线、立体框）及全局工具（标签分类、文本描述）
 
-  示例：
+:::note
+XML 转换器目前**不导出**视频/音频片段分割与时间戳工具（`videoSegmentTool`、`videoFrameTool`、`audioSegmentTool`、`audioFrameTool`）以及图片关联关系工具（`relationTool`）。若任务包含这些工具，请使用 **JSON** 格式导出。
+:::
 
-    ```xml title="task-name.xml"
-    <?xml version='1.0' encoding='utf-8'?>
-    <root>
-      <sample>
-        <id>773</id>
-        <folder>/Users/youname/Library/Application Support/labelu/media</folder>
-        <path>upload/277/57c82ae6-2018.jpg</path>
-        <fileName>57c82ae6-2018.jpg</fileName>
-        <result>
-          <width>321</width>
-          <height>481</height>
-          <rotate>90</rotate>
-          <annotations>
-            <object>
-              <toolName>rectTool</toolName>
-              <result>
-                <x>61.82131661442006</x>
-                <y>53.946185997910135</y>
-                <width>210.0919540229885</width>
-                <height>205.56844305120165</height>
-                <label>label-1</label>
-                <order>1</order>
-                <attributes />
-              </result>
-            </object>
-          </annotations>
-        </result>
-      </sample>
-    </root>
-    ```
+示例：
+
+```xml title="task-name.xml"
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <sample>
+    <id>773</id>
+    <folder>/path/to/labelu/media</folder>
+    <path>upload/277/57c82ae6-2018.jpg</path>
+    <fileName>57c82ae6-2018.jpg</fileName>
+    <result>
+      <width>321</width>
+      <height>481</height>
+      <rotate>90</rotate>
+      <annotations>
+        <object>
+          <toolName>rectTool</toolName>
+          <result>
+            <x>61.82</x>
+            <y>53.95</y>
+            <width>210.09</width>
+            <height>205.57</height>
+            <label>label-1</label>
+            <order>1</order>
+            <attributes />
+          </result>
+        </object>
+      </annotations>
+    </result>
+  </sample>
+</root>
+```
 
 ## CSV
 
-> 仅支持图片标注，且单一标注工具的场景
+> 仅支持图片任务，且任务中仅配置单一标记工具（`rectTool`、`polygonTool`、`pointTool`、`lineTool` 或 `cuboidTool`）
 
-示例：
-  
-```csv title="task-name.csv"
+CSV 导出产物为 `task-{id}-csv.zip` 压缩包，内含每个有效样本对应的独立 `.csv` 文件。
+
+示例（拉框工具）：
+
+```csv title="57c82ae6-2018.csv"
 tool_name,label,label_text,x,y,width,height,attributes,order
-rectTool,label-1,标签-1,59.37397310283619,49.79279958727368,212.84475544654453,103.16854120486352,"0, 0, 我是描述-1",1
-rectTool,label-1,标签-1,59.56744730525572,163.03303996537298,204.22043257564826,97.59722021834268,"1, 1, 我是描述-2",2
+rectTool,label-1,标签-1,59.37,49.79,212.84,103.17,"0, 0, 我是描述-1",1
+rectTool,label-1,标签-1,59.57,163.03,204.22,97.60,"1, 1, 我是描述-2",2
 ```
 
 ## COCO
 
-> 图片（目标检测、实例分割、关键点检测）
+> 图片（仅支持目标检测 `rectTool` 与实例分割 `polygonTool`）
 
 示例：
+
 ```json title="task-name.json"
 {
   "images": [
@@ -84,11 +117,8 @@ rectTool,label-1,标签-1,59.56744730525572,163.03303996537298,204.2204325756482
       "id": 0,
       "iscrowd": 0,
       "segmentation": [],
-      "area": 21958.88292252593,
-      "bbox": [
-        59.37397310283619, 49.79279958727368, 212.84475544654453,
-        103.16854120486352
-      ],
+      "area": 21958.88,
+      "bbox": [59.37, 49.79, 212.84, 103.17],
       "category_id": 0,
       "order": 1
     },
@@ -97,11 +127,8 @@ rectTool,label-1,标签-1,59.56744730525572,163.03303996537298,204.2204325756482
       "id": 1,
       "iscrowd": 0,
       "segmentation": [],
-      "area": 19931.346531170748,
-      "bbox": [
-        59.56744730525572, 163.03303996537298, 204.22043257564826,
-        97.59722021834268
-      ],
+      "area": 19931.35,
+      "bbox": [59.57, 163.03, 204.22, 97.60],
       "category_id": 0,
       "order": 2
     }
@@ -115,17 +142,17 @@ rectTool,label-1,标签-1,59.56744730525572,163.03303996537298,204.2204325756482
 
 ## Mask
 
-> 图片（实例分割）
+> 图片（仅多边形实例分割 `polygonTool`）
 
-mask 导出一个 zip 文件，其中包含：
+Mask 格式导出一个 `task-{id}-mask.zip` 压缩包，其中包含：
 
-- colors.json 文件，包含了每个类别的颜色信息
-- \{sample-name\}-segmentation.png 文件，多通道 mask 图片
-- \{sample-name\}-tranids.png 文件，单通道 mask 图片
+- `colors.json`：记录每个多边形实例索引对应的颜色及标签映射关系
+- `{sample-name}-segmentation.png`：多通道 RGB 彩色 Mask 图片
+- `{sample-name}-trainIds.png`：单通道 8 位灰度 Mask 图片
 
 示例：
 
-![polygon-annotation-mask](/zh/polygon-annotation.png)
+![多边形原始标注效果](/zh/polygon-annotation.png)
 
 ```json title="colors.json"
 [
@@ -150,24 +177,26 @@ mask 导出一个 zip 文件，其中包含：
 ]
 ```
 
-多通道 mask 图片：
+多通道 RGB Mask 图片：
 
-![多通道 mask 图片](/zh/polygon-mask-segmentation.png)
+![多通道 RGB Mask 导出效果](/zh/polygon-mask-segmentation.png)
 
-单通道 mask 图片：
+单通道灰度 Mask 图片：
 
-![单通道 mask 图片](/zh/polygon-mask-trainIds.png)
+![单通道灰度 trainIds Mask 导出效果](/zh/polygon-mask-trainIds.png)
 
 :::tip
-灰度图，从 0 开始，每个类别灰度值 + 1，最大支持 255 个类别，类别少的情况下肉眼不好区别。
+`{sample-name}-trainIds.png` 为单通道灰度图，背景像素值为 `0`，其余像素值 `1..N` 依次对应图中各多边形实例的序号（与 `colors.json` 中的 `trainIds` 及 `attribute` 一一对应）。8 位灰度图单张最多表示 255 个非背景值，实例数较少时像素亮度接近黑色，肉眼不易直接分辨。
 :::
 
 ## YOLO
-> 图片（目标检测）
 
-yolo 格式导出的 zip 包含一个 classes.txt 文件和一个或多个以样本名称为文件名的 txt 文件。
+> 图片（仅目标检测 `rectTool`，需本地图片文件）
+
+YOLO 格式导出 `task-{id}-yolo.zip` 压缩包，包含类别清单 `classes.txt` 及每个有效样本对应的 `{sample-name}.txt`（每行为归一化后的 `class_id x_center y_center width height`）。
 
 示例：
+
 ```txt title="classes.txt"
 label-1
 text-label-1
@@ -175,37 +204,36 @@ text-label-1
 
 ```txt title="57c82ae6-2018.txt" {1}
 # rotate: 90
-0 0.3446909580584375 0.31581641803646554 0.4425046890780551 0.32139732462574305
-0 0.3361281987382117 0.6599116824752159 0.42457470389947666 0.30404118448081835
+0 0.3447 0.3158 0.4425 0.3214
+0 0.3361 0.6599 0.4246 0.3040
 ```
 
 :::info
-如果样本在标注时有旋转角度，yolo 格式导出的 txt 文件中会包含 `# rotate: 90` 这样的注释，表示该样本的旋转角度。
+如果样本在标注时进行了旋转，导出的 `.txt` 文件首行会写入 `# rotate: 90` 注释标明旋转角度，并按旋转后的图像尺寸计算归一化坐标。
 :::
-
 
 ## TFRecord
 
-> 图片（目标检测、实例分割、关键点检测）
+> 图片（支持 `rectTool`、`lineTool`、`polygonTool`、`pointTool`、`cuboidTool`、`tagTool`、`textTool`，需本地图片文件）
 
-用于 TensorFlow 框架的数据集格式，包含了图片和标注信息，可以直接用于训练模型。
+面向 TensorFlow 训练框架的二进制数据集格式。导出产物为 `task-{id}-tfrecord.zip` 压缩包，内含每个有效样本对应的 `{sample-name}.tfrecord` 文件，每个 `.tfrecord` 同时封装了图像字节数据与归一化标注特征。
 
 :::info
-在 LabelU 旋转后的图片，TFRecord 格式导出的图片也会旋转再保存。
+在 LabelU 中旋转过的图片，导出为 TFRecord 时会按旋转角度处理后再写入图像数据。
 :::
 
 ## Pascal VOC
 
-> 图片（目标检测）
+> 图片（仅目标检测 `rectTool`）
 
-在导出的 zip 文件中包含多个 xml 文件，每个 xml 文件对应一个样本的标注信息。
+Pascal VOC 格式导出 `task-{id}-pascal-voc.zip` 压缩包，内含多个 `.xml` 文件，每个 `.xml` 对应一个样本的标注信息。
 
 示例：
 
 ```xml title="57c82ae6-2018.xml"
 <?xml version='1.0' encoding='utf-8'?>
 <annotation>
-  <folder>/Users/gary/Library/Application Support/labelu/media</folder>
+  <folder>/path/to/labelu/media</folder>
   <filename>57c82ae6-2018.jpg</filename>
   <path>upload/277/57c82ae6-2018.jpg</path>
   <size>
@@ -219,10 +247,10 @@ text-label-1
     <truncated>0</truncated>
     <difficult>0</difficult>
     <bndbox>
-      <xmin>59.37397310283619</xmin>
-      <ymin>49.79279958727368</ymin>
-      <xmax>272.2187285493807</xmax>
-      <ymax>152.9613407921372</ymax>
+      <xmin>59.37</xmin>
+      <ymin>49.79</ymin>
+      <xmax>272.22</xmax>
+      <ymax>152.96</ymax>
     </bndbox>
   </object>
   <object>
@@ -230,31 +258,39 @@ text-label-1
     <truncated>1</truncated>
     <difficult>1</difficult>
     <bndbox>
-      <xmin>59.56744730525572</xmin>
-      <ymin>163.03303996537298</ymin>
-      <xmax>263.787879880904</xmax>
-      <ymax>260.6302601837157</ymax>
+      <xmin>59.57</xmin>
+      <ymin>163.03</ymin>
+      <xmax>263.79</xmax>
+      <ymax>260.63</ymax>
     </bndbox>
   </object>
 </annotation>
 ```
 
 :::tip
-其中的 `truncated` 和 `difficult` 字段是 Pascal VOC 标注格式的特有字段；在 LabelU 标注配置中，需要在 标签配置中配置对应的标签属性，即可导出这两个字段。
+`truncated` 和 `difficult` 是 Pascal VOC 的特有字段。只需在 LabelU 的标签属性配置中添加保存值（`value`）为 `truncated` 和 `difficult` 的属性，即可在导出时自动写入这两个字段。
 
-配置如图：
-![标签配置](/zh/pascal-voc-config.png)
+配置示例：
+![Pascal VOC 标签属性配置示例](/zh/pascal-voc-config.png)
 
 标注效果：
-![标注效果](/zh/pascal-voc-annotation.png)
+![Pascal VOC 属性标注效果](/zh/pascal-voc-annotation.png)
 :::
 
 ## LabelMe
 
-兼容 LabelMe 的标注格式。
+> 图片（支持 `rectTool`、`polygonTool`、`pointTool`、`lineTool`，需本地图片文件）
+
+兼容 LabelMe 标注工具的数据格式，导出 `task-{id}-label-me.zip` 压缩包，内含每个样本对应的 `.json` 文件（并内嵌 base64 编码的 `imageData`）。
 
 :::note
-LabelU中的标注工具不完全兼容 LabelMe 的标注格式，只支持拉框、多边形、标点工具的标注数据导出。
+LabelMe 格式支持导出以下 4 种工具：
+- 拉框（`rectTool` → `rectangle`）
+- 多边形（`polygonTool` → `polygon`）
+- 标点（`pointTool` → `point`）
+- 标线（`lineTool` → `linestrip`）
+
+不支持立体框（`cuboidTool`）、贝塞尔曲线（`spline`）和关联关系（`relationTool`）。
 :::
 
-![LabelMe](/zh/labelme-image.png)
+![LabelMe 工具打开导出结果示例](/zh/labelme-image.png)
