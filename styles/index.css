@@ -2,32 +2,222 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   LabelU Documentation Design Tokens
+   Aligned with LabelU / OpenDataLab Official Theme (#0d53de / #3477eb / #e6f2ff)
+   ========================================================================== */
+
 :root {
+  --rp-nav-height: 64px;
+  --rp-sidebar-width: 276px;
+  --rp-aside-width: 256px;
+
+  /* Light Surfaces */
+  --rp-c-bg: #ffffff;
+  --rp-c-bg-soft: #f7f9fc;
+  --rp-c-bg-mute: #eef2f7;
+  --rp-c-bg-alt: #f8fafc;
+
+  /* Light Dividers */
+  --rp-c-divider: rgba(15, 23, 42, 0.12);
+  --rp-c-divider-light: rgba(15, 23, 42, 0.07);
+
+  /* Light Text */
+  --rp-c-text-1: #121316;
+  --rp-c-text-2: #4b5563;
+  --rp-c-text-3: #6b7280;
+  --rp-c-text-4: #9ca3af;
+  --rp-c-text-code: #0d53de;
+  --rp-c-text-code-bg: #eef4ff;
+
+  /* Official LabelU Brand Blue */
   --rp-c-brand: #0d53de;
-  --rp-c-brand-dark: #0d53de;
-  --rp-sidebar-width: 280px;
+  --rp-c-brand-light: #3477eb;
+  --rp-c-brand-lighter: #69b1ff;
+  --rp-c-brand-dark: #0238b8;
+  --rp-c-brand-darker: #002c94;
+  --rp-c-brand-tint: rgba(13, 83, 222, 0.08);
+  --rp-c-link: #0d53de;
 }
 
+.dark {
+  /* Balanced Neutral Dark Surfaces */
+  --rp-c-bg: #12161f;
+  --rp-c-bg-soft: #181d28;
+  --rp-c-bg-mute: #202736;
+  --rp-c-bg-alt: #0e1118;
 
-.table :where(th,td) {
-  padding: .75rem 1rem;
+  /* Dark Dividers */
+  --rp-c-divider: rgba(226, 232, 240, 0.14);
+  --rp-c-divider-light: rgba(226, 232, 240, 0.08);
+
+  /* Dark Text */
+  --rp-c-text-1: #f1f5f9;
+  --rp-c-text-2: #9aa5b5;
+  --rp-c-text-3: #6e7b8f;
+  --rp-c-text-4: #4b5563;
+  --rp-c-text-code: #7eb6ff;
+  --rp-c-text-code-bg: rgba(64, 150, 255, 0.14);
+
+  /* Official Brand Blue lifted for AA+ contrast on dark bg */
+  --rp-c-brand: #4096ff;
+  --rp-c-brand-light: #69b1ff;
+  --rp-c-brand-lighter: #91caff;
+  --rp-c-brand-dark: #3477eb;
+  --rp-c-brand-darker: #0d53de;
+  --rp-c-brand-tint: rgba(64, 150, 255, 0.14);
+  --rp-c-link: #69b1ff;
+}
+
+/* ==========================================================================
+   Top Navigation & Social Links
+   ========================================================================== */
+
+.rspress-nav {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rp-c-divider-light) !important;
+}
+
+.rspress-nav-title {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.lu-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--rp-c-text-1);
+  transition: color 150ms ease;
+}
+
+.lu-nav-pill:hover {
+  color: var(--rp-c-brand);
+}
+
+.social-links > div:has(.lu-nav-pill) {
+  width: auto !important;
+}
+
+.social-links > div:not(:has(.lu-nav-pill)) svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ==========================================================================
+   Sidebar Workflow Section Headers
+   ========================================================================== */
+
+.rspress-sidebar-section-header {
+  margin-top: 1.1rem !important;
+  margin-bottom: 0.3rem !important;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rp-c-divider-light);
+}
+
+.rspress-sidebar-section-header:first-child {
+  margin-top: 0.25rem !important;
+  padding-top: 0;
+  border-top: none;
+}
+
+.rspress-sidebar-section-header > span {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--rp-c-text-3) !important;
+}
+
+/* ==========================================================================
+   Documentation Content Polish (Typography, Tables, Callouts, Zoomable Images)
+   ========================================================================== */
+
+.rspress-doc h1 {
+  letter-spacing: -0.02em;
+}
+
+.rspress-doc h2 {
+  letter-spacing: -0.01em;
+  border-top: 1px solid var(--rp-c-divider-light);
+  padding-top: 1.4rem;
+}
+
+.rspress-doc h1 + h2 {
+  border-top: none;
+  padding-top: 0.25rem;
+}
+
+.rspress-doc img {
+  border-radius: 8px;
+  border: 1px solid var(--rp-c-divider-light);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+  cursor: zoom-in;
+}
+
+.rspress-doc img:hover {
+  border-color: var(--rp-c-brand);
+  box-shadow: 0 6px 20px -6px rgba(13, 83, 222, 0.16);
+}
+
+.rspress-doc a img,
+.rspress-doc img[data-no-lightbox] {
+  cursor: pointer;
+}
+
+/* Tables (Markdown & SchemaTable) */
+.rspress-doc table,
+.table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+}
+
+.table :where(th, td) {
+  padding: 0.7rem 0.95rem;
   vertical-align: middle;
+  border-bottom: 1px solid var(--rp-c-divider-light);
 }
 
 thead th {
-  color: #121316cc;
+  color: var(--rp-c-text-1);
+  background-color: var(--rp-c-bg-soft);
   text-align: left;
-  font-weight: 700;
-}
-
-.dark thead th {
-  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
 }
 
 tbody tr:nth-child(odd) {
-  background-color: #F8FAFC;
+  background-color: #f8fafc;
 }
 
 .dark tbody tr:nth-child(odd) {
+  background-color: rgba(255, 255, 255, 0.025);
+}
+
+tbody tr:hover {
   background-color: var(--rp-c-brand-tint);
+}
+
+.rspress-directive {
+  border-radius: 8px !important;
+  border-width: 1px !important;
+  border-left-width: 3px !important;
+}
+
+.rspress-doc :not(pre) > code {
+  border-radius: 4px;
+  padding: 0.14rem 0.38rem;
+  font-size: 0.86em;
+}
+
+.rspress-doc div[class*='language-'] {
+  border-radius: 8px;
+  border: 1px solid var(--rp-c-divider-light);
 }

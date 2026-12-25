@@ -4,13 +4,19 @@ import { BiChevronDown } from '@react-icons/all-files/bi/BiChevronDown';
 import clsx from 'clsx';
 import { useI18n, useLang, withBase } from 'rspress/runtime';
 
-// 继承span的所有props
 interface BadgeProps extends React.HTMLProps<HTMLSpanElement> {
   children: React.ReactNode;
 }
+
 function Badge({ children, className, ...props }: BadgeProps) {
   return (
-    <span className={clsx('px-1 py-0.5 rounded text-sm', className)} {...props}>
+    <span
+      className={clsx(
+        'inline-flex items-center rounded px-1.5 py-0.5 font-mono text-xs font-medium border',
+        className,
+      )}
+      {...props}
+    >
       {children}
     </span>
   );
@@ -37,13 +43,20 @@ interface SchemaProp {
 }
 
 const badgeColors: Record<string, string> = {
-  string: 'bg-blue-100 text-blue-500',
-  number: 'bg-green-100 text-green-500',
-  integer: 'bg-green-100 text-green-500',
-  boolean: 'bg-red-100 text-red-500',
-  array: 'bg-yellow-100 text-yellow-500',
-  object: 'bg-purple-100 text-purple-500',
-  null: 'bg-gray-100 text-gray-500',
+  string:
+    'bg-[#e6f2ff] text-[#0d53de] border-[#91caff]/80 dark:bg-[#0d53de]/20 dark:text-[#69b1ff] dark:border-[#4096ff]/30',
+  number:
+    'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/25',
+  integer:
+    'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/25',
+  boolean:
+    'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-400/25',
+  array:
+    'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/25',
+  object:
+    'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-400/25',
+  null:
+    'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/50 dark:text-slate-300 dark:border-slate-600/60',
 };
 
 interface Schema {
@@ -67,7 +80,6 @@ function getRefShortName(ref: string) {
   return ref.split('/').pop() ?? ref;
 }
 
-// #/definitions/TextAttribute -> text-attribute
 function getReferenceName(ref: string) {
   const shortName = getRefShortName(ref);
   if (INTERFACE_REF_SLUGS[shortName]) {
@@ -88,90 +100,81 @@ const resolveRef = (ref: string, definitions: SchemaProp | undefined): SchemaPro
 
   const path = ref.slice('#/definitions/'.length).split('/');
   let current: unknown = definitions;
-
   for (const segment of path) {
-    if (!current || typeof current !== 'object' || !(segment in current)) {
+    if (current && typeof current === 'object' && segment in (current as Record<string, unknown>)) {
+      current = (current as Record<string, unknown>)[segment];
+    } else {
       return null;
     }
-    current = (current as Record<string, unknown>)[segment];
   }
-
-  return current && typeof current === 'object' ? (current as SchemaProperty) : null;
+  return current as SchemaProperty;
 };
 
-const hasAdditionalPropertiesAnyOf = (
+function hasAdditionalPropertiesAnyOf(
   additionalProperties: SchemaProperty['additionalProperties'],
-): additionalProperties is { anyOf: SchemaProperty[] } => {
-  return Boolean(
-    additionalProperties &&
-      typeof additionalProperties === 'object' &&
-      Array.isArray(additionalProperties.anyOf) &&
-      additionalProperties.anyOf.length > 0,
+): additionalProperties is { anyOf: SchemaProperty[] } {
+  return (
+    typeof additionalProperties === 'object' &&
+    additionalProperties !== null &&
+    Array.isArray(additionalProperties.anyOf)
   );
-};
+}
 
-const isExpandableProperty = (value: SchemaProperty, definitions?: SchemaProp): boolean => {
-  if (value.type === 'array' && value.items?.properties) {
-    return true;
+function isExpandableProperty(value: SchemaProperty, definitions: SchemaProp | undefined): boolean {
+  if (value.type === 'object' && Boolean(value.properties)) return true;
+  if (value.type === 'array' && Boolean(value.items?.properties)) return true;
+  if (hasAdditionalPropertiesAnyOf(value.additionalProperties)) return true;
+
+  const refTarget = value.$ref || (value.type === 'array' ? value.items?.$ref : undefined);
+  if (refTarget) {
+    const resolved = resolveRef(refTarget, definitions);
+    if (resolved && (resolved.properties || hasAdditionalPropertiesAnyOf(resolved.additionalProperties))) {
+      return true;
+    }
   }
-  if (value.type === 'array' && value.items?.$ref) {
-    const resolved = resolveRef(value.items.$ref, definitions);
-    return Boolean(resolved && (resolved.properties || hasAdditionalPropertiesAnyOf(resolved.additionalProperties)));
-  }
-  if (value.$ref) {
-    const resolved = resolveRef(value.$ref, definitions);
-    return Boolean(resolved && (resolved.properties || hasAdditionalPropertiesAnyOf(resolved.additionalProperties)));
-  }
-  if (value.type === 'object' && (value.properties || hasAdditionalPropertiesAnyOf(value.additionalProperties))) {
-    return true;
-  }
+
   return false;
-};
+}
 
-const collectExpandableKeys = (
-  properties: SchemaProp | undefined,
+function collectExpandableKeys(
+  properties: SchemaProp,
   definitions: SchemaProp | undefined,
   parentKey = '',
-  visitedRefs: Set<string> = new Set(),
-): string[] => {
-  if (!properties) {
-    return [];
-  }
-
+  visitedRefs = new Set<string>(),
+): string[] {
   const keys: string[] = [];
 
   for (const [key, value] of Object.entries(properties)) {
-    const fullKey = parentKey + key;
+    const fullKey = `${parentKey}${key}`;
     if (!isExpandableProperty(value, definitions)) {
       continue;
     }
-
     keys.push(fullKey);
 
-    const ref = value.$ref || (value.type === 'array' ? value.items?.$ref : undefined);
-    if (ref && !visitedRefs.has(ref)) {
-      const resolved = resolveRef(ref, definitions);
-      if (resolved?.properties) {
-        const nextVisited = new Set(visitedRefs);
-        nextVisited.add(ref);
-        keys.push(...collectExpandableKeys(resolved.properties, definitions, `${fullKey}.`, nextVisited));
-      }
+    if (value.type === 'object' && value.properties) {
+      keys.push(...collectExpandableKeys(value.properties, definitions, `${fullKey}.`, visitedRefs));
     } else if (value.type === 'array' && value.items?.properties) {
       keys.push(...collectExpandableKeys(value.items.properties, definitions, `${fullKey}.`, visitedRefs));
-    } else if (value.type === 'object' && value.properties) {
-      keys.push(...collectExpandableKeys(value.properties, definitions, `${fullKey}.`, visitedRefs));
+    }
+
+    const refTarget = value.$ref || (value.type === 'array' ? value.items?.$ref : undefined);
+    if (refTarget && !visitedRefs.has(refTarget)) {
+      const resolved = resolveRef(refTarget, definitions);
+      if (resolved?.properties) {
+        const nextVisited = new Set(visitedRefs);
+        nextVisited.add(refTarget);
+        keys.push(...collectExpandableKeys(resolved.properties, definitions, `${fullKey}.`, nextVisited));
+      }
     }
   }
 
   return keys;
-};
+}
 
 const JsonSchemaTable: FC<JsonSchemaTableProps> = ({ schema }) => {
   const t = useI18n();
   const lang = useLang();
   const headers = [t('field'), t('type'), t('required'), t('default'), t('description')];
-
-  // Manage expand/collapse state of each nested field
   const [expandedFields, setExpandedFields] = useState<string[]>([]);
 
   const allExpandableKeys = useMemo(
@@ -186,67 +189,75 @@ const JsonSchemaTable: FC<JsonSchemaTableProps> = ({ schema }) => {
     setExpandedFields(isAllExpanded ? [] : allExpandableKeys);
   };
 
-  const handleClick = (field: string) => {
-    setExpandedFields((prevState) =>
-      prevState.includes(field) ? prevState.filter((f) => f !== field) : [...prevState, field],
+  const handleClick = (key: string) => {
+    setExpandedFields((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
     );
   };
 
-  const renderTypeCell = (value: SchemaProperty) => {
-    if (Array.isArray(value.type)) {
-      return value.type.map((typeItem, idx) =>
-        badgeColors[typeItem] ? (
-          <Badge key={`${typeItem}-${idx}`} className={clsx(badgeColors[typeItem])}>
-            {typeItem}
-          </Badge>
-        ) : typeItem.startsWith('#/') ? (
-          <a
-            key={`${typeItem}-${idx}`}
-            href={makeReferenceUrl(typeItem, lang)}
-            className="text-blue-600 hover:underline"
-          >
-            {getRefShortName(typeItem)}
-          </a>
-        ) : (
-          <Badge key={`${typeItem}-${idx}`} className="bg-gray-100 text-gray-500">
-            {typeItem}
-          </Badge>
-        ),
-      );
-    }
-
-    if (value.type) {
-      return <Badge className={clsx(badgeColors[value.type])}>{value.type}</Badge>;
-    }
-
-    if (value.$ref) {
+  const renderRefBadge = (ref: string, badgeKey: string | number) => {
+    const shortName = getRefShortName(ref);
+    if (INTERFACE_REF_SLUGS[shortName]) {
       return (
-        <a href={makeReferenceUrl(value.$ref, lang)} className="text-blue-600 hover:underline">
-          {getRefShortName(value.$ref)}
+        <a
+          key={badgeKey}
+          className="inline-flex items-center rounded border border-[#91caff]/80 bg-[#e6f2ff] px-1.5 py-0.5 font-mono text-xs font-medium text-[#0d53de] underline decoration-[#0d53de]/40 underline-offset-2 hover:bg-[#d6e9ff] dark:border-[#4096ff]/30 dark:bg-[#0d53de]/20 dark:text-[#69b1ff] dark:hover:bg-[#0d53de]/30"
+          href={makeReferenceUrl(ref, lang)}
+        >
+          {shortName}
         </a>
       );
     }
 
-    return '-';
+    return (
+      <Badge key={badgeKey} className={badgeColors.object}>
+        {shortName}
+      </Badge>
+    );
   };
 
-  // Recursively generate rows
+  const renderTypeCell = (value: SchemaProperty) => {
+    if (value.$ref) {
+      return renderRefBadge(value.$ref, value.$ref);
+    }
+
+    if (Array.isArray(value.type)) {
+      return value.type.map((typeItem, index) => {
+        if (typeItem.startsWith('#/')) {
+          return renderRefBadge(typeItem, `${typeItem}-${index}`);
+        }
+        return (
+          <Badge key={`${typeItem}-${index}`} className={badgeColors[typeItem] ?? badgeColors.null}>
+            {typeItem}
+          </Badge>
+        );
+      });
+    }
+
+    if (value.type) {
+      return <Badge className={badgeColors[value.type] ?? badgeColors.null}>{value.type}</Badge>;
+    }
+
+    return <Badge className={badgeColors.null}>unknown</Badge>;
+  };
+
   const generateRows = (
     properties: SchemaProp,
     requiredFields: string[] = [],
     parentKey = '',
-    isChild?: boolean,
+    isChild = false,
     depth = 0,
-  ): React.ReactNode[] => {
-    return Object.entries(properties).flatMap(([key, value]) => {
-      const fullKey = parentKey + key;
+  ) => {
+    return Object.entries(properties).map(([key, value]) => {
+      const fullKey = `${parentKey}${key}`;
       const expandable = isExpandableProperty(value, schema.definitions);
+      const isRequired = requiredFields.includes(key);
 
       const rows: React.ReactNode[] = [
         <tr
           key={fullKey}
           className={clsx({
-            'bg-slate-50': isChild,
+            'bg-slate-50/80 dark:bg-white/[0.03]': isChild,
           })}
         >
           <td
@@ -255,24 +266,43 @@ const JsonSchemaTable: FC<JsonSchemaTableProps> = ({ schema }) => {
             }}
           >
             <div className="flex items-center gap-2">
-              {key}
+              <span className="font-mono text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                {key}
+              </span>
               {expandable && (
                 <button
                   type="button"
-                  className="bg-blue-100 text-blue-500 rounded cursor-pointer text-lg"
+                  aria-label={expandedFields.includes(fullKey) ? t('collapseAll') : t('expandAll')}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded border border-[#91caff]/80 bg-[#e6f2ff] text-[#0d53de] transition-colors hover:bg-[#d6e9ff] dark:border-[#4096ff]/30 dark:bg-[#0d53de]/20 dark:text-[#69b1ff] dark:hover:bg-[#0d53de]/30"
                   onClick={() => handleClick(fullKey)}
                 >
-                  {expandedFields.includes(fullKey) ? <BiChevronDown /> : <BiChevronRight />}
+                  {expandedFields.includes(fullKey) ? (
+                    <BiChevronDown className="text-sm" />
+                  ) : (
+                    <BiChevronRight className="text-sm" />
+                  )}
                 </button>
               )}
             </div>
           </td>
           <td>
-            <div className="flex flex-wrap gap-2">{renderTypeCell(value)}</div>
+            <div className="flex flex-wrap gap-1.5">{renderTypeCell(value)}</div>
           </td>
-          <td>{requiredFields.includes(key) ? t('yes') : t('no')}</td>
-          <td>{value.default !== undefined ? String(value.default) : '-'}</td>
-          <td>{value.description}</td>
+          <td>
+            {isRequired ? (
+              <span className="inline-flex items-center rounded border border-[#91caff]/80 bg-[#e6f2ff] px-1.5 py-0.5 text-xs font-medium text-[#0d53de] dark:border-[#4096ff]/30 dark:bg-[#0d53de]/20 dark:text-[#69b1ff]">
+                {t('yes')}
+              </span>
+            ) : (
+              <span className="text-xs text-slate-500 dark:text-slate-400">{t('no')}</span>
+            )}
+          </td>
+          <td>
+            <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+              {value.default !== undefined ? String(value.default) : '-'}
+            </span>
+          </td>
+          <td className="text-slate-700 dark:text-slate-300">{value.description}</td>
         </tr>,
       ];
 
@@ -348,29 +378,31 @@ const JsonSchemaTable: FC<JsonSchemaTableProps> = ({ schema }) => {
   };
 
   return (
-    <div>
+    <div className="my-4">
       {allExpandableKeys.length > 0 && (
         <div className="mb-2 flex justify-end">
           <button
             type="button"
             onClick={handleToggleAll}
-            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-[#0d53de]/50 hover:bg-[#e6f2ff] hover:text-[#0d53de] dark:border-slate-700 dark:bg-[#181d28] dark:text-slate-200 dark:hover:border-[#4096ff]/50 dark:hover:text-[#69b1ff]"
           >
             {isAllExpanded ? <BiChevronDown className="text-sm" /> : <BiChevronRight className="text-sm" />}
             {isAllExpanded ? t('collapseAll') : t('expandAll')}
           </button>
         </div>
       )}
-      <table className="table w-full">
-        <thead>
-          <tr>
-            {headers.map((header, index) => (
-              <th key={index}>{header}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{generateRows(schema.properties, schema.required ?? [])}</tbody>
-      </table>
+      <div className="overflow-x-auto rounded-lg border border-slate-200/90 dark:border-slate-800">
+        <table className="table m-0 w-full">
+          <thead>
+            <tr>
+              {headers.map((header, index) => (
+                <th key={index}>{header}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{generateRows(schema.properties, schema.required ?? [])}</tbody>
+        </table>
+      </div>
     </div>
   );
 };

@@ -1,5 +1,9 @@
 [
   {
+    "type": "section-header",
+    "label": "Getting Started"
+  },
+  {
     "type": "file",
     "name": "introduction",
     "label": "Introduction"
@@ -15,9 +19,17 @@
     "label": "Account"
   },
   {
+    "type": "section-header",
+    "label": "Tasks & Data"
+  },
+  {
     "type": "dir",
     "name": "task",
     "label": "Create Task"
+  },
+  {
+    "type": "section-header",
+    "label": "Annotation & Collaboration"
   },
   {
     "type": "dir",
@@ -33,6 +45,10 @@
     "type": "file",
     "name": "view",
     "label": "Task Overview"
+  },
+  {
+    "type": "section-header",
+    "label": "Export & Operations"
   },
   {
     "type": "file",

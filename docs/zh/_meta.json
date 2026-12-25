@@ -1,30 +1,36 @@
-[{
-  "text": "guide",
-  "link": "/guide/introduction",
-  "activeMatch": "/guide"
-},
-{
-  "text": "schema",
-  "link": "/schema/global/tag",
-  "activeMatch": "/schema"
-},
-{
-  "text": "playground",
-  "items": [
-    {
-      "text": "图像",
-      "link": "/playground/image",
-      "activeMatch": "/playground/image"
-    },
-    {
-      "text": "视频",
-      "link": "/playground/video",
-      "activeMatch": "/playground/video"
-    },
-    {
-      "text": "音频",
-      "link": "/playground/audio",
-      "activeMatch": "/playground/audio"
-    }
-  ]
-}]
+[
+  {
+    "text": "guide",
+    "link": "/guide/introduction",
+    "activeMatch": "/guide"
+  },
+  {
+    "text": "schema",
+    "link": "/schema/global/tag",
+    "activeMatch": "/schema"
+  },
+  {
+    "text": "playground",
+    "items": [
+      {
+        "text": "图像",
+        "link": "/playground/image",
+        "activeMatch": "/playground/image"
+      },
+      {
+        "text": "视频",
+        "link": "/playground/video",
+        "activeMatch": "/playground/video"
+      },
+      {
+        "text": "音频",
+        "link": "/playground/audio",
+        "activeMatch": "/playground/audio"
+      }
+    ]
+  },
+  {
+    "text": "onlineDemo",
+    "link": "https://labelu.shlab.tech/"
+  }
+]

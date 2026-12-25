@@ -23,6 +23,10 @@
     "en": "Playground",
     "zh": "示例"
   },
+  "onlineDemo": {
+    "en": "Live Demo",
+    "zh": "在线体验"
+  },
   "installation": {
     "en": "Installation",
     "zh": "安装"
@@ -62,5 +66,73 @@
   "collapseAll": {
     "en": "Collapse All",
     "zh": "全部收起"
+  },
+  "homeTagline": {
+    "en": "Supports image, video, and audio annotation with AI auto-annotation, S3 data sources, and team collaboration.",
+    "zh": "支持图片、视频和音频标注，集成 AI 自动标注、S3 数据源与多人协同。"
+  },
+  "homeCtaStart": {
+    "en": "Quick Start",
+    "zh": "快速开始"
+  },
+  "qsCopy": {
+    "en": "Copy",
+    "zh": "复制"
+  },
+  "qsCopied": {
+    "en": "Copied",
+    "zh": "已复制"
+  },
+  "featImageTitle": {
+    "en": "Image Annotation",
+    "zh": "图像标注"
+  },
+  "featImageDesc": {
+    "en": "Provides 2D bounding boxes, polygons, polylines, keypoints, cuboids, and relations for detection, segmentation, OCR, and pose tasks.",
+    "zh": "提供 2D 框、多边形、多段线、关键点、立体框与关联关系，覆盖目标检测、实例分割、关键点与 OCR 等图像任务。"
+  },
+  "featVideoTitle": {
+    "en": "Video Annotation",
+    "zh": "视频标注"
+  },
+  "featVideoDesc": {
+    "en": "Supports video segmentation, classification, timestamping, and information extraction for video retrieval and action recognition.",
+    "zh": "支持视频片段分割、视频分类、时间戳标记与信息提取，适用于视频检索、摘要与行为识别场景。"
+  },
+  "featAudioTitle": {
+    "en": "Audio Annotation",
+    "zh": "音频标注"
+  },
+  "featAudioDesc": {
+    "en": "Supports audio segmentation, classification, timestamping, and transcription with intuitive waveform visualization.",
+    "zh": "支持音频片段分割、音频分类、时间戳标记与文本转写，借助波形视图直观提升标注效率。"
+  },
+  "featAiTitle": {
+    "en": "AI Auto-Annotation",
+    "zh": "AI 自动标注"
+  },
+  "featAiDesc": {
+    "en": "Integrates with SAM 3, Florence-2, GroundingDINO + SAM, or custom HTTP model servers for single-image and batch auto-labeling.",
+    "zh": "支持接入 SAM 3、Florence-2、GroundingDINO + SAM 或自定义模型服务，实现单张智能标注与批量自动标注。"
+  },
+  "featS3Title": {
+    "en": "S3 & Pre-Annotation",
+    "zh": "S3 数据源与预标注"
+  },
+  "featS3Desc": {
+    "en": "Import media locally or directly from AWS S3 / MinIO buckets, and load JSON/JSONL pre-annotations for fast review and refinement.",
+    "zh": "支持本地上传或直连 AWS S3 / MinIO 对象存储导入样本，并支持 JSON/JSONL 预标注一键载入复核。"
+  },
+  "featCollabTitle": {
+    "en": "Collaboration & Deploy",
+    "zh": "协同与部署"
+  },
+  "featCollabDesc": {
+    "en": "Multi-user collaboration with WebSocket real-time sample locking, SQLite & MySQL support, and fast setup via pip or Docker.",
+    "zh": "支持多人协同与 WebSocket 实时样本锁定，内置 SQLite 并支持迁移至 MySQL，可通过 pip 或 Docker 快速部署。"
+  },
+  "footerLinkOdlTools": {
+    "en": "OpenDataLab Tools",
+    "zh": "OpenDataLab 开源工具"
   }
 }

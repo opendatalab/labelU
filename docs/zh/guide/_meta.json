@@ -1,5 +1,9 @@
 [
   {
+    "type": "section-header",
+    "label": "快速上手"
+  },
+  {
     "type": "file",
     "name": "introduction",
     "label": "产品简介"
@@ -15,9 +19,17 @@
     "label": "注册与登录"
   },
   {
+    "type": "section-header",
+    "label": "任务与数据"
+  },
+  {
     "type": "dir",
     "name": "task",
     "label": "创建任务"
+  },
+  {
+    "type": "section-header",
+    "label": "标注与协同"
   },
   {
     "type": "dir",
@@ -33,6 +45,10 @@
     "type": "file",
     "name": "view",
     "label": "查看任务"
+  },
+  {
+    "type": "section-header",
+    "label": "导出与运维"
   },
   {
     "type": "file",

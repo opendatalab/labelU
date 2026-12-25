@@ -1,34 +1,9 @@
 ---
-pageType: home
-
-hero:
-  name: LabelU
-  text: OpenDataLab 开源数据标注工具
-  tagline: 支持图片、视频和音频标注
-  actions:
-    - theme: brand
-      text: 快速开始
-      link: /guide/introduction
-    - theme: alt
-      text: GitHub
-      link: https://github.com/opendatalab/labelU
-features:
-  - title: 多功能图像标注工具
-    details: 提供 2D 框、多边形、多段线、关键点、立体框和关联关系等多种标注方式，灵活应对目标检测、实例分割、关键点检测、OCR 识别等图像处理任务。
-    icon: 🖼
-  - title: 强大的视频标注功能
-    details: 支持视频片段分割、视频分类、时间戳标记与信息提取等功能，适用于视频检索、视频摘要、行为识别等场景。
-    icon: 🎥
-  - title: 高效的音频标注工具
-    details: 支持音频片段分割、音频分类、时间戳标记与文本转写，通过波形可视化直观展示声音信息，显著提升音频标注效率。
-    icon: 🔊
-  - title: 协同标注与灵活部署
-    details: 支持多人协同标注与实时样本防冲突锁定，内置 SQLite 并支持迁移至 MySQL，可通过 pip 或 Docker 快速部署到本地或云端。
-    icon: 🚀
-  - title: S3 数据源与预标注导入
-    details: 支持本地文件上传及 S3 兼容对象存储数据源直接导入，同时支持预标注数据一键载入，便于在此基础上高效复核与微调。
-    icon: 🎯
-  - title: AI 智能标注
-    details: 支持接入本地或外部模型推理服务，实现单张图像智能标注与任务级批量自动标注，大幅提升标注效率。
-    icon: 🤖
+pageType: custom
+title: LabelU - 开源多模态数据标注平台
+description: LabelU 是一款开源的多模态数据标注平台，覆盖图像、视频与音频标注、AI 自动标注、S3 数据源直连与多人协同标注。
 ---
+
+import HomePage from 'components/Home';
+
+<HomePage />

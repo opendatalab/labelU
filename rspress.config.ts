@@ -8,23 +8,21 @@ export default defineConfig({
   title: 'LabelU',
   lang: 'zh',
   base: '/labelU/',
-  description: 'LabelU is a comprehensive data annotation platform designed for handling multimodal data. It offers a range of advanced annotation tools and efficient workflows, making it easier for users to tackle annotation tasks involving images, videos, and audio. LabelU is tailored to meet the demands of complex data analysis and model training.',
+  description:
+    'LabelU is a comprehensive open-source multimodal data annotation platform for image, video, and audio datasets with AI auto-annotation, S3 data sources, and real-time team collaboration.',
   icon: '/logo.svg',
-  logoText: "LabelU",
+  logoText: 'LabelU',
   logo: {
     light: '/logo.svg',
     dark: '/logo.svg',
   },
-  plugins: [
-    pluginPreview(),
-  ],
+  plugins: [pluginPreview()],
   builderConfig: {
-    plugins: [
-      pluginGoogleAnalytics({ id: 'G-VZ82VW0WEH' }),
-    ],
+    plugins: [pluginGoogleAnalytics({ id: 'G-VZ82VW0WEH' })],
     source: {
       alias: {
-        'components': path.join(__dirname, 'components'),
+        components: path.join(__dirname, 'components'),
+        theme: path.join(__dirname, 'theme'),
         '@en': path.join(__dirname, 'docs/en'),
         '@zh': path.join(__dirname, 'docs/zh'),
       },
@@ -35,18 +33,18 @@ export default defineConfig({
   },
   globalStyles: path.join(__dirname, 'styles/index.css'),
   themeConfig: {
-    footer: {
-      message: 'Powered by OpenDataLab',
-    },
     locales: [
       {
         lang: 'en',
         label: 'English',
         title: 'LabelU',
-        description: 'LabelU is a comprehensive data annotation platform designed for handling multimodal data. It offers a range of advanced annotation tools and efficient workflows, making it easier for users to tackle annotation tasks involving images, videos, and audio. LabelU is tailored to meet the demands of complex data analysis and model training.',
+        outlineTitle: 'On this page',
+        prevPageText: 'Previous',
+        nextPageText: 'Next',
+        description:
+          'LabelU is a comprehensive open-source multimodal data annotation platform for image, video, and audio datasets with AI auto-annotation, S3 data sources, and real-time team collaboration.',
         editLink: {
-          docRepoBaseUrl:
-            'https://github.com/opendatalab/labelU/tree/website/docs',
+          docRepoBaseUrl: 'https://github.com/opendatalab/labelU/tree/website/docs',
           text: 'Edit this page on GitHub',
         },
       },
@@ -57,10 +55,10 @@ export default defineConfig({
         outlineTitle: '目录',
         prevPageText: '上一页',
         nextPageText: '下一页',
-        description: 'LabelU是一款综合性的数据标注平台，专为处理多模态数据而设计。该平台旨在通过提供丰富的标注工具和高效的工作流程，帮助用户更轻松地处理图像、视频和音频数据的标注任务，满足各种复杂的数据分析和模型训练需求。',
+        description:
+          'LabelU 是一款开源的多模态数据标注平台，覆盖图像、视频与音频标注、AI 自动标注、S3 数据源直连与多人协同标注，助力高质量模型训练数据生产。',
         editLink: {
-          docRepoBaseUrl:
-            'https://github.com/opendatalab/labelU/tree/website/docs',
+          docRepoBaseUrl: 'https://github.com/opendatalab/labelU/tree/website/docs',
           text: '在 GitHub 上编辑此页',
         },
       },
@@ -68,25 +66,22 @@ export default defineConfig({
     socialLinks: [
       {
         icon: {
-          svg: `<div id="labelukit">
-            LabelU-kit
-            <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 24 24" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M13 3L16.293 6.293 9.293 13.293 10.707 14.707 17.707 7.707 21 11 21 3z"></path><path d="M19,19H5V5h7l-2-2H5C3.897,3,3,3.897,3,5v14c0,1.103,0.897,2,2,2h14c1.103,0,2-0.897,2-2v-5l-2-2V19z"></path></svg>
-            <style>
-              #labelukit {
-                display: flex;
-                align-items: center;
-                gap: 0.5em;
-              }
-              .social-links:nth-child(1) > div {
-                width: auto;
-              }
-            </style>
-          </div>`
+          svg: `<span class="lu-nav-pill">
+            <span>LabelU-Kit</span>
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6.5 3.5H12.5V9.5" />
+              <path d="M12.5 3.5L5.5 10.5" />
+            </svg>
+          </span>`,
         },
         mode: 'link',
         content: 'https://github.com/opendatalab/labelU-kit#readme',
       },
-      { icon: 'github', mode: 'link', content: 'https://github.com/opendatalab/labelU' },
+      {
+        icon: 'github',
+        mode: 'link',
+        content: 'https://github.com/opendatalab/labelU',
+      },
     ],
   },
 });
