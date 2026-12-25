@@ -1,10 +1,62 @@
-# View tasks
+# Task Overview
 
-1. On the "Task List" homepage, you can click on previous tasks to jump to the corresponding annotation page to view previous data annotation situations. 
+After creating a task or joining one as a collaborator, use the **Tasks** homepage and the task detail page to track labeling progress, inspect samples, and run batch actions.
 
+## Task List
 
-![](/en/tasks.png)
+After signing in, the **Tasks** homepage displays all tasks you created or joined as cards:
 
-2. In "Data Overview" of the annotation page, you can view the corresponding counts of annotations made, un-annotated, skipped, and total. 
+- **Task Metadata**: Shows the task name, media type badge (Image / Video / Audio, or Draft if configuration is incomplete), creator account, and creation timestamp.
+- **Progress Tracking**: Configured tasks show a progress bar with completed/total counts (completed includes both annotated and skipped samples; once all samples are processed, the status changes to Done).
+- **Quick Actions**: Configured task cards provide a direct **Export** button in the top-right corner; task creators also see a **Delete** button to remove the task.
 
-![](/en/task.png)
+Click any task card to open its **Overview & Sample List** page:
+
+![Task list cards showing progress bars and quick actions](/en/tasks.png)
+
+## Overview Bar & Task Actions
+
+Inside a configured task, the top **Overview** bar summarizes sample counts by status:
+
+- **Annotated**: Samples with completed annotations
+- **New**: Samples not yet annotated
+- **Skipped**: Samples marked as skipped during labeling
+- **Total**: Total number of samples in the task
+
+Action buttons on the right side of the header bar provide quick access to task-level operations:
+
+- **Collaborators**: Manage task collaborators (visible to the task creator only)
+- **Task configuration**: Edit basic task info and annotation tools (visible to the task creator only)
+- **Export**: Export annotation results for the entire task
+- **Upload data**: Append more local files, pre-annotation files, or S3 data source samples
+- **Start**: Jump straight into the annotation workspace
+
+![Task detail page showing data overview counts and sample list](/en/task.png)
+
+## Sample List & Sorting
+
+The main table lists all samples in the task alongside any uploaded pre-annotation files (labeled with a **Pre-annotation** badge):
+
+| Column | Description | Sortable |
+| --- | --- | --- |
+| **ID** (`inner_id`) | Sequential sample index within the task | Yes |
+| **Filename** | Media filename or pre-annotation filename | No |
+| **Data preview** | Image thumbnail, inline audio player, or video preview card | No |
+| **Pre-annotation** | Indicates whether the sample has pre-annotation data attached | No |
+| **Status** (`state`) | Annotated, New, or Skipped | Yes |
+| **Count** (`annotated_count`) | Number of annotation objects created on the sample (excluding global tag and text tools) | Yes |
+| **Annotators** | Displays avatars of users who updated the sample; when multiple collaborators edited a sample, shows an avatar group with a dropdown popover listing all contributors | No |
+| **Updated at** (`updated_at`) | Timestamp of the most recent annotation update | Yes |
+
+Click column headers to sort ascending or descending by `inner_id`, `state`, `annotated_count`, or `updated_at` (mapped to the `sort=<field>:<asc|desc>` query parameter). Use the pagination controls below the table to adjust page size or jump to a specific page.
+
+## Row & Batch Operations
+
+- **Per-Row Actions**: Hover over a sample row to click **Start** and open it directly in the annotation workspace. Task creators also see a **Delete** action to remove an individual sample or pre-annotation file (for programmatic batch deletion by IDs, the backend exposes `DELETE /api/v1/tasks/{task_id}/samples`). Pre-annotation file rows also provide a **Download** button.
+- **Batch Export**: Select rows using the checkboxes on the left, then click **Batch export** below the table to export only the selected samples.
+- **Batch AI Annotate (Image Tasks Only)**: For image tasks, click **Batch AI Annotate** below the table to run background auto-annotation across unannotated samples with a live progress bar tracking succeeded and failed counts. Requires an enabled AI model server; see [AI Auto-Annotation](/en/guide/annotation/ai-annotation).
+
+## Next Steps
+
+- [Collaboration](/en/guide/collaboration): Invite teammates to label a task together
+- [Export Results](/en/guide/export): Export annotations to JSON, COCO, Mask, YOLO, Pascal VOC, LabelMe, CSV, XML, or TFRecord

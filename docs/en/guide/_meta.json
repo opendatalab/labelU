@@ -7,7 +7,7 @@
   {
     "type": "file",
     "name": "install",
-    "label": "Installations"
+    "label": "Installation"
   },
   {
     "type": "file",
@@ -17,7 +17,7 @@
   {
     "type": "dir",
     "name": "task",
-    "label": "Create task"
+    "label": "Create Task"
   },
   {
     "type": "dir",
@@ -32,12 +32,12 @@
   {
     "type": "file",
     "name": "view",
-    "label": "Task overview"
+    "label": "Task Overview"
   },
   {
     "type": "file",
     "name": "export",
-    "label": "Export result"
+    "label": "Export Results"
   },
   {
     "type": "file",
@@ -47,6 +47,6 @@
   {
     "type": "file",
     "name": "migrate-to-mysql",
-    "label": "Migrate to MySQL"
+    "label": "Use MySQL"
   }
 ]

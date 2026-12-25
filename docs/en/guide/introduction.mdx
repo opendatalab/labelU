@@ -1,52 +1,36 @@
-## Product Introduction
+# Product Introduction
 
-### Product Overview
+## Product Overview
 
-LabelU is an open-source data annotation tool that can help users quickly, accurately, and efficiently annotate data, thereby improving the performance and quality of machine learning models. LabelU supports various types of annotations, including label classification, text description, bounding boxes, polygons, points, lines, cuboids, timestamps, segmentations, etc., meeting the annotation tasks of different scenarios and needs.
-You can experience the product in ways below:
+LabelU is an open-source multimodal data annotation tool designed to help teams annotate image, video, and audio datasets quickly, accurately, and efficiently to improve machine learning model quality. LabelU supports a wide variety of annotation types—including global tags, text descriptions, bounding boxes, polygons, points, polylines, cuboids, relations, timestamps, and segmentations—to cover diverse labeling scenarios.
 
-- Try LabelU tool kit: [Playground](/playground/image)
+You can try and run LabelU through the following options:
+
+- Try the annotation toolkit: [Playground](/en/playground/image)
 - Try LabelU online: [https://labelu.shlab.tech/](https://labelu.shlab.tech/)
-- LabelU for local deployment: [https://opendatalab.github.io/labelU/guide/install](/guide/install)
+- Install locally: [Installation Guide](/en/guide/install)
+- Docker & production deployment: [Deployment Guide](/en/guide/deploy)
 
-### Feature Introduction
+## Features
 
-LabelU provides a variety of annotation tools and features, supporting image, video, and audio annotations.
+LabelU provides an end-to-end labeling workflow spanning data ingestion, team collaboration, AI assistance, and multi-format export:
 
-- Image-based: A multifunctional image processing tool that includes various annotation tools such as bounding boxes, point marking, line marking, polygons, and cuboid, assisting in the identification, annotation, and analysis of images.
-- Video-based: Equipped with powerful video processing capabilities, capable of video segmentation, video classification, video timestamping, etc., providing high-quality annotated data for model training.
-- Audio-based: An efficient and precise audio analysis tool capable of audio segmentation, audio classification, audio timestamping, etc., better annotating complex sound information.
+- **Image Annotation**: Includes 2D bounding boxes, points, polylines, polygons, cuboids, relations, global classification tags, and text descriptions for object detection, instance segmentation, keypoint detection, OCR, and relation extraction.
+- **Video Annotation**: Supports video segmentation, video classification, timestamping, and text descriptions to produce high-quality training data for retrieval, summarization, and action recognition.
+- **Audio Annotation**: Supports audio segmentation, audio classification, timestamping, and transcription with an intuitive waveform view for efficient sound event and speech labeling.
+- **S3 Data Source Import**: Connect S3-compatible object storage (such as AWS S3 or MinIO) to browse buckets and import samples directly into tasks without re-uploading. See [S3 Data Source Import](/en/guide/task/datasource).
+- **Collaborative Annotation**: Assign multiple collaborators to a task with WebSocket-based real-time sample locking to prevent concurrent edit conflicts. See [Collaboration](/en/guide/collaboration).
+- **AI Auto-Annotation**: Connect a local or remote model inference server for single-image auto-labeling and task-level batch auto-annotation. See [AI Auto-Annotation](/en/guide/annotation/ai-annotation).
 
-### Concept Introduction
+## Core Concepts
 
-<table className="table">
-  <thead>
-    <tr>
-      <th>Concept</th>
-      <th>Explanation</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td style={{ whiteSpace: 'nowrap' }}>Task</td>
-      <td>A task established for annotating a specific dataset</td>
-    </tr>
-    <tr>
-      <td style={{ whiteSpace: 'nowrap' }}>Label</td>
-      <td>The classification labels that need to be added during annotation, such as cat, dog, pedestrian, vehicle</td>
-    </tr>
-    <tr>
-      <td style={{ whiteSpace: 'nowrap' }}>Annotation</td>
-      <td>The object generated after a round of annotation, like a rectangle box, a point</td>
-    </tr>
-    <tr>
-      <td style={{ whiteSpace: 'nowrap' }}>Attribute</td>
-      <td>Further description of the label, for example, after labeling an object as a vehicle, adding the attribute "vehicle occlusion rate is 20%"</td>
-    </tr>
-    <tr>
-      <td style={{ whiteSpace: 'nowrap' }}>Result</td>
-      <td>Annotation + Label + Attribute, a complete annotation record</td>
-    </tr>
-  </tbody>
-</table>
-
+| Concept | Explanation |
+| --- | --- |
+| **Task** | A project created to annotate a specific dataset, holding its tool configuration, samples, and collaborators |
+| **Sample** | A single data record to be annotated in a task (such as one image, video, or audio file), along with its status and annotation result |
+| **Data Source** | A reusable connection profile to external object storage (such as AWS S3 or MinIO) for importing samples directly into tasks |
+| **Pre-annotation** | Initial annotation data (JSON / JSONL) imported before manual labeling so annotators can review and refine results faster |
+| **Label** | A category identifier applied during annotation, such as cat, dog, pedestrian, or vehicle |
+| **Annotation** | An individual object created during labeling, such as a bounding box, polygon, point, or time segment |
+| **Attribute** | Additional structured metadata describing a label or object, such as "occlusion rate: 20%" on a vehicle |
+| **Result** | A complete annotation record combining annotations, labels, and attributes, ready to export in standard dataset formats |

@@ -1,33 +1,168 @@
 # Deployment
 
-LabelU supports deployment both locally and in the cloud.
+LabelU supports both local execution and Docker-based production deployments. For a quick local Python installation, see [Installation](/en/guide/install).
 
-For local deployment, see [Installation](/guide/install).
+## Docker Deployment
 
-## Dockerfile Example
+### Dockerfile Example
 
-```Dockerfile
+```dockerfile title="Dockerfile"
 FROM python:3.11-slim
 
 WORKDIR /labelu
 
 RUN pip3 install labelu
 
-ENV MEDIA_HOST http://localhost:8000
+ENV MEDIA_HOST=http://localhost:8000
 
 EXPOSE 8000
 
 CMD ["sh", "-c", "labelu --host=0.0.0.0 --media-host=$MEDIA_HOST"]
 ```
 
-### Build Image
+:::tip
+If your container connects to MySQL, install `pip3 install "labelu[mysql]"` together with the required system build libraries (`gcc`, `pkg-config`, `default-libmysqlclient-dev`). See [Use MySQL](/en/guide/migrate-to-mysql).
+:::
+
+### Build the Image
 
 ```bash
 docker build -t labelu:latest .
 ```
 
-### Run Container
+### Run with `docker run`
+
+In production, always mount a persistent volume for the database and media files, set a fixed `PASSWORD_SECRET_KEY`, and pass your public `MEDIA_HOST`:
 
 ```bash
-docker run -d -p 8000:8000 --name labelu labelu:latest
+# Generate a 64-character hex secret key
+export PASSWORD_SECRET_KEY=$(openssl rand -hex 32)
+
+docker run -d \
+  --name labelu \
+  --restart unless-stopped \
+  -p 8000:8000 \
+  -v labelu_data:/root/.local/share/labelu \
+  -e PASSWORD_SECRET_KEY="$PASSWORD_SECRET_KEY" \
+  -e MEDIA_HOST="http://<your-server-ip-or-domain>:8000" \
+  labelu:latest
 ```
+
+### Run with Docker Compose
+
+For maintainable deployments, use `docker-compose.yml` alongside an `.env` file:
+
+```yaml title="docker-compose.yml"
+services:
+  labelu:
+    build: .
+    image: labelu:latest
+    container_name: labelu
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      MEDIA_HOST: ${MEDIA_HOST:-http://localhost:8000}
+      PASSWORD_SECRET_KEY: ${PASSWORD_SECRET_KEY:?PASSWORD_SECRET_KEY must be set}
+    volumes:
+      - labelu_data:/root/.local/share/labelu
+
+volumes:
+  labelu_data:
+```
+
+Start the service:
+
+```bash
+docker compose up -d
+```
+
+## Environment Variables Reference
+
+:::warning Direct `labelu` CLI runs do not auto-load `.env`
+The backend `Settings` class reads process environment variables only—it does **not** automatically load a `.env` file when you invoke `labelu` directly.
+- Host / shell execution: export variables before starting `labelu` (e.g. `set -a; source .env; set +a`).
+- Docker / Docker Compose: pass `--env-file .env` or configure `env_file` in `docker-compose.yml`.
+:::
+
+### Core Settings
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PASSWORD_SECRET_KEY` | Empty string (auto-generated if unset) | **Required in production** (generate with `openssl rand -hex 32`). Used both to sign JWT access tokens and to derive the Fernet key encrypting saved S3 data source credentials. If unset, a random key is regenerated on every restart—invalidating all active user sessions and breaking decryption of saved S3 data sources |
+| `MEDIA_HOST` | `http://localhost:8000` | Public base URL for media access links. Note: the `labelu` CLI `--media-host` flag unconditionally overrides this variable, so pass `--media-host=$MEDIA_HOST` explicitly when launching via CLI (as shown in the `Dockerfile` `CMD` above) |
+| `DATABASE_URL` | `sqlite:///{BASE_DATA_DIR}/labelu.sqlite` | Database connection URL supporting SQLite and MySQL (e.g. `mysql://labelu:labelupass@localhost/labeludb`). See [Use MySQL](/en/guide/migrate-to-mysql) |
+| `BASE_DATA_DIR` | OS user data dir (`/root/.local/share/labelu` in container) | Base directory storing `labelu.sqlite`, locally uploaded media (`media/`), and exported files |
+| `UPLOAD_FILE_MAX_SIZE` | `200000000` | Maximum single-file upload size in bytes (~200 MB) |
+| `TOKEN_ACCESS_EXPIRE_MINUTES` | `30` | JWT access token lifetime in minutes |
+| `TOKEN_REFRESH_THRESHOLD_MINUTES` | `15` | JWT sliding-refresh threshold in minutes (should be smaller than `TOKEN_ACCESS_EXPIRE_MINUTES`). When an authenticated request arrives with less remaining lifetime than this threshold, the server returns a fresh token in the `X-New-Token` response header so active users stay signed in |
+| `ALLOW_PRIVATE_S3_ENDPOINT` | `true` | Allows user-configured S3 data source endpoints to target private networks (RFC1918 / ULA / loopback) for on-prem MinIO or S3-compatible stores. Even when `true`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), RFC6598 shared space (`100.64.0.0/10`, including Alibaba/Tencent cloud metadata `100.100.100.200`), multicast, reserved, and unspecified addresses are **always blocked**. Set to `false` for strict public-only SSRF protection |
+| `EXPOSE_INTERNAL_ERRORS` | `false` | Exposes detailed internal error messages in API responses when `true`; keep `false` in production |
+
+:::info AI Auto-Annotation Environment Variables
+To enable model-assisted labeling, see the `AI_AUTO_LABEL_ENABLED` and `AI_MODEL_ENDPOINT` settings in [AI Auto-Annotation](/en/guide/annotation/ai-annotation).
+:::
+
+## Global S3 Storage Backend
+
+By default, LabelU stores uploaded attachments, thumbnails, and export archives on local disk (`STORAGE_BACKEND=local`). For scalable or multi-instance deployments, you can switch the global storage backend to any S3-compatible object store (AWS S3, MinIO, Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, etc.).
+
+:::info Global S3 Storage Backend vs. Per-Task S3 Data Source Import
+Keep these two S3 features distinct:
+- **Global S3 Storage Backend (this section)**: Server-wide setting (`STORAGE_BACKEND=s3`) controlling where LabelU stores **uploaded attachments, thumbnails, and generated export files** instead of local disk.
+- **Per-Task S3 Data Source Import**: UI-configured external bucket profiles for **browsing and importing existing media objects directly into tasks** without re-uploading them. See [S3 Data Source Import](/en/guide/task/datasource).
+:::
+
+Configure the following environment variables to enable the global S3 storage backend:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `STORAGE_BACKEND` | `local` | Set to `s3` to enable the global S3 storage backend |
+| `S3_BUCKET` | Empty string | **Required when `STORAGE_BACKEND=s3`**, target bucket name |
+| `S3_ENDPOINT` | Empty string | Custom endpoint URL for S3-compatible services (e.g. `http://minio:9000`); leave empty for AWS S3 |
+| `S3_REGION` | Empty string | Bucket region (e.g. `us-east-1`) |
+| `S3_ACCESS_KEY_ID` | Empty string | Access key ID |
+| `S3_SECRET_ACCESS_KEY` | Empty string | Secret access key |
+| `S3_PRESIGN_EXPIRE_SECONDS` | `3600` | Expiration time (in seconds) for generated presigned read URLs |
+| `S3_PATH_STYLE` | `false` | Forces path-style bucket addressing; typically set to `true` for MinIO or self-hosted S3 stores |
+| `S3_USE_SSL` | `true` | Uses HTTPS when talking to S3; set to `false` for internal HTTP-only endpoints |
+
+## Reverse Proxy & WebSocket Configuration
+
+Collaborative annotation relies on the WebSocket endpoint `/ws/task/{task_id}/{sample_id}` for real-time sample locking and peer presence. When running LabelU behind a reverse proxy such as Nginx, enable WebSocket `Upgrade` / `Connection` headers and align upload size limits and timeouts.
+
+Example Nginx configuration:
+
+```nginx title="/etc/nginx/conf.d/labelu.conf"
+server {
+    listen 80;
+    server_name labelu.example.com;
+
+    # Match or exceed UPLOAD_FILE_MAX_SIZE
+    client_max_body_size 200m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+
+        # Enable WebSocket upgrades for collaborative sample locking
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Keep long-lived WebSocket connections open while annotating
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+:::tip
+When serving LabelU behind a reverse proxy (especially with HTTPS), set `--media-host` / `MEDIA_HOST` to your external public URL (e.g. `https://labelu.example.com`) so media assets load cleanly in the browser.
+:::

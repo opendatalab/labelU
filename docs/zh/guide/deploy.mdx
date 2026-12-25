@@ -1,24 +1,28 @@
 # 部署说明
 
-LabelU 支持部署在本地和云端
+LabelU 支持本地快速运行以及基于 Docker 的生产环境部署。如果是本机快速体验，请参阅 [安装](/guide/install)。
 
-本地部署见 [安装](/guide/install)。
+## Docker 部署
 
-## Dockerfile 示例
+### Dockerfile 示例
 
-```Dockerfile
+```dockerfile title="Dockerfile"
 FROM python:3.11-slim
 
 WORKDIR /labelu
 
 RUN pip3 install labelu
 
-ENV MEDIA_HOST http://localhost:8000
+ENV MEDIA_HOST=http://localhost:8000
 
 EXPOSE 8000
 
 CMD ["sh", "-c", "labelu --host=0.0.0.0 --media-host=$MEDIA_HOST"]
 ```
+
+:::tip
+如果容器内需要连接 MySQL，请将安装命令替换为 `pip3 install "labelu[mysql]"` 并预先安装系统编译依赖（`gcc`、`pkg-config`、`default-libmysqlclient-dev`），详见 [使用 MySQL](/guide/migrate-to-mysql)。
+:::
 
 ### 构建镜像
 
@@ -26,8 +30,139 @@ CMD ["sh", "-c", "labelu --host=0.0.0.0 --media-host=$MEDIA_HOST"]
 docker build -t labelu:latest .
 ```
 
-### 运行容器
+### 使用 `docker run` 运行
+
+生产部署时，务必挂载持久化卷保存数据库与媒体文件，并配置固定的 `PASSWORD_SECRET_KEY` 和正确的 `MEDIA_HOST`：
 
 ```bash
-docker run -d -p 8000:8000 --name labelu labelu:latest
+# 生成 64 位十六进制随机密钥
+export PASSWORD_SECRET_KEY=$(openssl rand -hex 32)
+
+docker run -d \
+  --name labelu \
+  --restart unless-stopped \
+  -p 8000:8000 \
+  -v labelu_data:/root/.local/share/labelu \
+  -e PASSWORD_SECRET_KEY="$PASSWORD_SECRET_KEY" \
+  -e MEDIA_HOST="http://<你的服务器IP或域名>:8000" \
+  labelu:latest
 ```
+
+### 使用 Docker Compose 运行
+
+推荐使用 `docker-compose.yml` 搭配 `.env` 文件统一管理配置：
+
+```yaml title="docker-compose.yml"
+services:
+  labelu:
+    build: .
+    image: labelu:latest
+    container_name: labelu
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      MEDIA_HOST: ${MEDIA_HOST:-http://localhost:8000}
+      PASSWORD_SECRET_KEY: ${PASSWORD_SECRET_KEY:?PASSWORD_SECRET_KEY must be set}
+    volumes:
+      - labelu_data:/root/.local/share/labelu
+
+volumes:
+  labelu_data:
+```
+
+使用以下命令启动服务：
+
+```bash
+docker compose up -d
+```
+
+## 环境变量参考
+
+:::warning 直接运行 `labelu` CLI 不会自动加载 `.env` 文件
+后端配置类 `Settings` 仅读取进程环境变量，**不会**在直接执行 `labelu` 命令时自动读取当前目录下的 `.env` 文件。
+- 本机或宿主机运行：请先在 Shell 中导出环境变量（例如 `set -a; source .env; set +a`）再启动 `labelu`。
+- Docker / Docker Compose 运行：通过 `--env-file .env` 或 `env_file` 注入容器环境变量。
+:::
+
+### 核心配置
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PASSWORD_SECRET_KEY` | 空字符串（未设置时自动随机生成） | **生产环境必填**（推荐使用 `openssl rand -hex 32` 生成）。同时用于 JWT 登录令牌签名以及已保存 S3 数据源凭据的 Fernet 对称加密。若未固定配置，每次重启都会重新生成随机密钥，导致所有用户登录态失效，且已保存的 S3 数据源凭据无法解密 |
+| `MEDIA_HOST` | `http://localhost:8000` | 媒体文件对外访问的基础地址。注意：直接调用 `labelu` CLI 时，命令行参数 `--media-host` 会覆盖该环境变量，因此在 CLI 中需显式传递 `--media-host=$MEDIA_HOST`（如上述 `Dockerfile` 的 `CMD` 所示） |
+| `DATABASE_URL` | `sqlite:///{BASE_DATA_DIR}/labelu.sqlite` | 数据库连接串，支持 SQLite 与 MySQL（如 `mysql://labelu:labelupass@localhost/labeludb`），详见 [使用 MySQL](/guide/migrate-to-mysql) |
+| `BASE_DATA_DIR` | 系统用户数据目录（容器内默认 `/root/.local/share/labelu`） | SQLite 数据库文件、本地上传媒体（`media/`）与导出文件的根目录 |
+| `UPLOAD_FILE_MAX_SIZE` | `200000000` | 单文件上传大小上限（字节，默认约 200 MB） |
+| `TOKEN_ACCESS_EXPIRE_MINUTES` | `30` | JWT 访问令牌有效期（分钟） |
+| `TOKEN_REFRESH_THRESHOLD_MINUTES` | `15` | JWT 滑动续期阈值（分钟，应小于 `TOKEN_ACCESS_EXPIRE_MINUTES`）。当活跃用户的令牌剩余有效期低于该阈值时，服务端会在响应头 `X-New-Token` 中下发新令牌，避免标注中途掉线 |
+| `ALLOW_PRIVATE_S3_ENDPOINT` | `true` | 是否允许用户配置的 S3 数据源指向内网地址（RFC1918 / ULA / 回环地址），默认开启以便内网部署 MinIO 等兼容存储。即便开启，链路本地地址（如云厂商元数据 `169.254.0.0/16`、`fe80::/10`）、RFC6598 地址段（`100.64.0.0/10`，含阿里云/腾讯云元数据 `100.100.100.200`）、组播、保留与未指定地址**始终被禁止**。公网多租户环境建议设为 `false` 开启严格 SSRF 防护 |
+| `EXPOSE_INTERNAL_ERRORS` | `false` | 是否在接口响应中暴露内部错误堆栈细节，生产环境保持 `false` |
+
+:::info AI 自动标注相关环境变量
+如需接入模型服务启用 AI 自动标注，可配置 `AI_AUTO_LABEL_ENABLED`、`AI_MODEL_ENDPOINT` 等环境变量，详见 [AI 自动标注](/guide/annotation/ai-annotation)。
+:::
+
+## 全局 S3 存储后端
+
+LabelU 默认将用户上传的文件、缩略图和导出压缩包保存在本地磁盘（`STORAGE_BACKEND=local`）。在大规模部署或多实例场景下，可将全局存储后端切换为 S3 兼容对象存储（AWS S3、MinIO、阿里云 OSS、腾讯云 COS、Cloudflare R2 等）。
+
+:::info 全局 S3 存储后端 vs. 任务级 S3 数据源导入
+请注意区分以下两种 S3 能力：
+- **全局 S3 存储后端（本节）**：服务端全局配置（`STORAGE_BACKEND=s3`），用于替代本地磁盘存放所有**通过 LabelU 上传的附件、缩略图以及导出的结果文件**。
+- **任务级 S3 数据源导入**：在前端界面中按需配置外部存储桶连接，直接**引用并导入对象存储中已有的媒体文件**到任务中，无需重复上传。详见 [S3 数据源导入](/guide/task/datasource)。
+:::
+
+启用全局 S3 存储后端需配置以下环境变量：
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `STORAGE_BACKEND` | `local` | 设为 `s3` 以启用全局 S3 存储后端 |
+| `S3_BUCKET` | 空字符串 | **启用 S3 时必填**，目标存储桶名称 |
+| `S3_ENDPOINT` | 空字符串 | S3 兼容服务的自定义 Endpoint URL（如 MinIO 的 `http://minio:9000`）；使用 AWS S3 时可留空 |
+| `S3_REGION` | 空字符串 | 对象存储区域（如 `us-east-1`） |
+| `S3_ACCESS_KEY_ID` | 空字符串 | 访问密钥 Access Key ID |
+| `S3_SECRET_ACCESS_KEY` | 空字符串 | 访问密钥 Secret Access Key |
+| `S3_PRESIGN_EXPIRE_SECONDS` | `3600` | 生成预签名读取 URL 的有效期（秒） |
+| `S3_PATH_STYLE` | `false` | 是否强制使用 Path-Style 寻址；使用 MinIO 或部分自建 S3 兼容存储时通常需设为 `true` |
+| `S3_USE_SSL` | `true` | 是否使用 HTTPS 连接对象存储；内网纯 HTTP Endpoint 需设为 `false` |
+
+## 反向代理与 WebSocket 配置
+
+协同标注功能通过 WebSocket 端点 `/ws/task/{task_id}/{sample_id}` 实现实时样本锁定与在线状态同步。如果将 LabelU 部署在 Nginx 等反向代理之后，务必开启 WebSocket 协议升级（`Upgrade` / `Connection`）并调大上传体大小与超时时间。
+
+以下为 Nginx 参考配置：
+
+```nginx title="/etc/nginx/conf.d/labelu.conf"
+server {
+    listen 80;
+    server_name labelu.example.com;
+
+    # 与 UPLOAD_FILE_MAX_SIZE 保持一致或更大
+    client_max_body_size 200m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+
+        # 启用 WebSocket 升级，确保多人协同标注的实时样本锁定正常工作
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 延长长连接空闲超时，避免协同标注 WebSocket 频繁断开
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+:::tip
+使用反向代理（尤其是启用 HTTPS 后）时，请将启动参数 `--media-host` / 环境变量 `MEDIA_HOST` 设置为对外访问的完整域名地址（例如 `https://labelu.example.com`），确保浏览器正常加载媒体资源。
+:::

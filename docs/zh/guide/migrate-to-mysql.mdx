@@ -1,15 +1,13 @@
-import { Tab, Tabs } from 'rspress/theme';
-
 # 使用 MySQL 数据库
 
-从 `v1.2.0` 开始，labelu支持 MySQL 数据库。
+从 `v1.2.0` 开始，LabelU 支持使用 MySQL 作为后端数据库。在多人协同标注或大数据量场景下，推荐使用 MySQL 替代默认的内置 SQLite 数据库。
 
-## 开始
+## 安装 MySQL 驱动
 
-安装带 `mysqlclient` 的 `labelu`：
+安装包含 `mysqlclient` 可选依赖的 `labelu`（使用引号以兼容 zsh 等 Shell）：
 
 ```bash
-pip install labelu[mysql]
+pip install "labelu[mysql]"
 ```
 
 或者手动安装 `mysqlclient`：
@@ -18,20 +16,27 @@ pip install labelu[mysql]
 pip install labelu mysqlclient
 ```
 
-然后，你需要在你本机或云服务器上安装 MySQL 数据库。你可以参考 [MySQL 官方文档](https://dev.mysql.com/downloads/installer/)来安装，或者使用 Docker。
+:::tip Linux 系统编译依赖
+在 Linux 环境下安装 `mysqlclient` 需要系统提前安装 MySQL 客户端开发库与构建工具，否则编译会失败：
+- **Debian / Ubuntu**：`sudo apt-get update && sudo apt-get install -y pkg-config default-libmysqlclient-dev build-essential`
+- **RHEL / CentOS / Rocky**：`sudo yum install -y pkgconfig mysql-devel gcc`
+- **macOS (Homebrew)**：`brew install mysql-client pkg-config`
+:::
 
-下面提供一个 `docker-compose.yaml` 文件来准备 MySQL 数据库作为示例：
+## 准备 MySQL 服务
+
+你可以在本机或服务器上参考 [MySQL 官方文档](https://dev.mysql.com/downloads/installer/) 安装 MySQL，或通过 Docker Compose 快速启动。
+
+以下是一个 `docker-compose.yml` 参考配置：
 
 ```yaml title="docker-compose.yml"
-version: '3.8'
-
 services:
   mysql:
     image: mysql:8.4
     container_name: labelu-mysql
     restart: unless-stopped
     environment:
-      # 只作为示例，不要在公网环境使用这些默认值，也不要在docker-compose.yml文件中明文写入密码
+      # 仅作示例，切勿在公网环境使用默认密码，也不要在配置文件中明文提交生产密码
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-labeludb}
       MYSQL_USER: ${MYSQL_USER:-labelu}
@@ -49,7 +54,7 @@ volumes:
   mysql_data:
 ```
 
-`conf.d`目录下的自定义配置示例：
+`conf.d` 目录下的自定义配置示例：
 
 ```ini title="conf.d/labelu.cnf"
 [mysqld]
@@ -71,13 +76,15 @@ default-character-set=utf8mb4
 default-character-set=utf8mb4
 ```
 
-然后，使用以下命令启动 MySQL 服务：
+使用以下命令启动 MySQL 服务：
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-最后，通过设置数据库环境变量启动 labelu：
+## 使用 MySQL 启动 LabelU
+
+通过 `DATABASE_URL` 环境变量指定 MySQL 连接串后启动 LabelU（生产环境请同时设置 `PASSWORD_SECRET_KEY` 等配置，详见 [部署说明](/guide/deploy)）：
 
 ```bash
 DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
@@ -85,18 +92,34 @@ DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
 
 ## 从 SQLite 迁移到 MySQL
 
-LabelU 默认使用内置的 SQLite 数据库。如果你从 `v1.x` 升级，安装最新版本后，先确认使用内置 SQLite 是否能正常启动：
+LabelU 默认使用内置的 SQLite 数据库（位于 `{BASE_DATA_DIR}/labelu.sqlite`）。如果你已有本地 SQLite 数据，请先备份 `labelu.sqlite`，并确保已升级到最新版本的 LabelU 且能够正常使用原 SQLite 数据库启动：
 
 ```bash
 labelu
 ```
 
-然后使用 `migrate_to_mysql` 命令将数据从 SQLite 迁移到 MySQL：
+### 迁移方式与触发机制
+
+LabelU 提供**启动时自动迁移**与**命令行手动迁移**两种方式：
+
+1. **启动时自动迁移**：当 `DATABASE_URL` 以 `mysql` 开头，且 `{BASE_DATA_DIR}/labelu.sqlite` 文件存在时，直接启动 `labelu` 会在应用启动阶段（`lifespan`）自动触发从 SQLite 到 MySQL 的数据迁移：
+
+```bash
+DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
+```
+
+2. **命令行手动迁移**：如果你希望在启动 Web 服务前单独执行并观察迁移过程，可显式运行 `labelu migrate_to_mysql` 命令：
 
 ```bash
 DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu migrate_to_mysql
 ```
 
-最终你能看到下面的结果，表示迁移成功：
+:::warning 目标 MySQL 的 `user` 表必须为空
+迁移程序会先执行 `SELECT COUNT(*) FROM user` 检查目标 MySQL 数据库状态：
+- 如果目标库 `user` 表已有记录（`COUNT(*) > 0`），程序会判定为“已完成迁移”并**直接跳过迁移**（日志输出 `Database has already been migrated.`）。
+- 因此，**请勿在执行迁移前先在新的 MySQL 实例中注册账号**，应保持目标库为刚初始化的空表状态。
+:::
 
-![Migrate to MySQL](/assets/migrate-to-mysql.png)
+迁移完成后，终端将输出类似如下的迁移统计日志，表示数据已成功导入 MySQL：
+
+![迁移到 MySQL 成功日志](/assets/migrate-to-mysql.png)

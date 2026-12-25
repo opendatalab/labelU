@@ -1,14 +1,27 @@
+import { Tab, Tabs } from 'rspress/theme';
+
 # Account
 
-## Online
+<Tabs>
+  <Tab label="Local">
 
-You can register and log in using "Mobile Verification Code", or you can also register and log in with "Mobile Number/Email + Password".
+Account credentials are stored in your local SQLite (or self-hosted MySQL) database. Register and sign in using an email address and password.
 
-![xlab Account](/en/xlab-account.jpg)
+- **Username**: Must be a valid email address (for example, `user@example.com`).
+- **Password**: Must be **6–18 characters** long and cannot contain whitespace.
 
-## Local
+![Local Account](/en/local-account-en.png)
 
-You can log in by registering with an email.
+:::info Automatic Session Sliding Refresh
+Access tokens default to a 30-minute lifetime (`TOKEN_ACCESS_EXPIRE_MINUTES`). While you remain active, once the remaining lifetime drops below the refresh threshold (15 minutes by default, `TOKEN_REFRESH_THRESHOLD_MINUTES`), the backend automatically issues a fresh token via the `X-New-Token` response header so you are not logged out mid-session. See [Deployment](/en/guide/deploy) to customize these timeouts.
+:::
 
-![本地账号](/en/local-account-en.png)
+  </Tab>
+  <Tab label="Online">
 
+On the hosted [LabelU Online](https://labelu.shlab.tech/) service, you can register and sign in with a mobile verification code, or with your mobile number / email and password.
+
+![Online Account](/en/xlab-account.jpg)
+
+  </Tab>
+</Tabs>

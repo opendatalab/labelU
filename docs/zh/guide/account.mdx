@@ -4,14 +4,24 @@ import { Tab, Tabs } from 'rspress/theme';
 
 <Tabs>
   <Tab label="离线版">
-    账号信息存储在本地电脑，可通过用邮箱注册来进行登录。
 
-    ![本地账号](/zh/local-account-cn.png)
+账号信息存储在本地（或自建 MySQL）数据库中，通过邮箱和密码完成注册与登录。
+
+- **账号格式**：需使用合法的电子邮箱地址（如 `user@example.com`）。
+- **密码要求**：长度为 **6–18 个字符**，且不能包含空白字符。
+
+![本地账号注册与登录界面](/zh/local-account-cn.png)
+
+:::info 登录会话自动续期
+默认登录令牌有效期为 30 分钟（`TOKEN_ACCESS_EXPIRE_MINUTES`）。在你持续活跃操作期间，当令牌剩余有效期低于刷新阈值（默认 15 分钟，`TOKEN_REFRESH_THRESHOLD_MINUTES`）时，后端会自动通过 `X-New-Token` 响应头静默续期，无需中途重新登录。如需调整超时参数，请参阅 [部署说明](/guide/deploy)。
+:::
+
   </Tab>
   <Tab label="在线版">
-    可通过“手机验证码”注册登录，也可使用“手机号/邮箱+密码”的方式注册登录。
 
-    ![xlab账号](/zh/image.png)
+在 [OpenDataLab 在线版](https://labelu.shlab.tech/) 中，可通过“手机验证码”注册登录，也可使用“手机号/邮箱 + 密码”的方式注册登录。
+
+![OpenDataLab 在线版账号登录界面](/zh/image.png)
+
   </Tab>
 </Tabs>
-

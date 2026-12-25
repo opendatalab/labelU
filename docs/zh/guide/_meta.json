@@ -47,6 +47,6 @@
   {
     "type": "file",
     "name": "migrate-to-mysql",
-    "label": "使用MySQL"
+    "label": "使用 MySQL"
   }
 ]

@@ -1,37 +1,42 @@
-import { Tab, Tabs } from 'rspress/theme';
+# Use MySQL
 
-# Migrate to MySQL
+Starting from `v1.2.0`, LabelU supports MySQL as its database backend. For multi-user collaboration or larger datasets, MySQL is recommended over the default built-in SQLite database.
 
-Starting from `v1.2.0`, labelu supports MySQL database.
+## Install MySQL Driver
 
-## Getting Started
-
-Install `labelu` with `mysqlclient`
+Install `labelu` with the `mysql` extra (quote the package specifier for shell compatibility such as `zsh`):
 
 ```bash
-pip install labelu[mysql]
+pip install "labelu[mysql]"
 ```
 
-Or manually install `mysqlclient`
+Or install `mysqlclient` separately:
 
 ```bash
 pip install labelu mysqlclient
 ```
 
-Then, you need to install MySQL database on your local machine or cloud server. You can refer to the [MySQL official documentation](https://dev.mysql.com/downloads/installer/) for installation, or use Docker.
+:::tip Linux System Build Dependencies
+Building `mysqlclient` on Linux requires MySQL client development headers and `pkg-config`:
+- **Debian / Ubuntu**: `sudo apt-get update && sudo apt-get install -y pkg-config default-libmysqlclient-dev build-essential`
+- **RHEL / CentOS / Rocky**: `sudo yum install -y pkgconfig mysql-devel gcc`
+- **macOS (Homebrew)**: `brew install mysql-client pkg-config`
+:::
 
-Here is a `docker-compose.yaml` file to prepare MySQL database as an example:
+## Prepare a MySQL Instance
+
+Install MySQL locally or on a server following the [MySQL official documentation](https://dev.mysql.com/downloads/installer/), or spin up a container using Docker Compose.
+
+Example `docker-compose.yml`:
 
 ```yaml title="docker-compose.yml"
-version: '3.8'
-
 services:
   mysql:
     image: mysql:8.4
     container_name: labelu-mysql
     restart: unless-stopped
     environment:
-      # Just an example, do not use these default values in a public environment, and do not write passwords in plain text in the docker-compose.yml file
+      # Example defaults only — never use default credentials in public environments or commit plaintext secrets
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-labeludb}
       MYSQL_USER: ${MYSQL_USER:-labelu}
@@ -49,7 +54,7 @@ volumes:
   mysql_data:
 ```
 
-Custom configuration example under the `conf.d` directory:
+Example custom configuration under `conf.d/`:
 
 ```ini title="conf.d/labelu.cnf"
 [mysqld]
@@ -71,13 +76,15 @@ default-character-set=utf8mb4
 default-character-set=utf8mb4
 ```
 
-Then, start the MySQL database:
+Start the MySQL container:
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-Finally, set the `DATABASE_URL` environment variable to use MySQL database:
+## Start LabelU with MySQL
+
+Pass your MySQL connection string via `DATABASE_URL` (for production deployments, also configure `PASSWORD_SECRET_KEY` and other settings described in [Deployment](/en/guide/deploy)):
 
 ```bash
 DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
@@ -85,19 +92,34 @@ DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
 
 ## Migrate from SQLite to MySQL
 
-LabelU uses the built-in SQLite database by default. If you are upgrading from `v1.x`, first make sure that you can start using the built-in SQLite:
+LabelU uses a built-in SQLite database (`{BASE_DATA_DIR}/labelu.sqlite`) by default. Before migrating existing data, back up `labelu.sqlite` and verify that the latest LabelU version starts cleanly with your existing SQLite database:
 
 ```bash
 labelu
 ```
 
-Then you can use the `migrate_to_mysql` command to migrate data from SQLite to MySQL:
+### How Migration Works
+
+LabelU supports both **automatic migration on startup** and **manual CLI migration**:
+
+1. **Automatic migration on startup**: Whenever `DATABASE_URL` starts with `mysql` and `{BASE_DATA_DIR}/labelu.sqlite` exists, starting `labelu` automatically runs the SQLite-to-MySQL migration during application startup (`lifespan`):
+
+```bash
+DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu
+```
+
+2. **Manual CLI migration**: To run and verify the migration step separately before serving traffic, invoke the `migrate_to_mysql` subcommand:
 
 ```bash
 DATABASE_URL=mysql://labelu:labelupass@localhost/labeludb labelu migrate_to_mysql
 ```
 
-Finally, you will see the following result, indicating that the migration was successful:
+:::warning Target MySQL `user` table must be empty
+Before copying data, the migrator checks `SELECT COUNT(*) FROM user` on the target MySQL database:
+- If the `user` table already contains any rows (`COUNT(*) > 0`), LabelU assumes migration has already run and **skips migration** (logging `Database has already been migrated.`).
+- Do **not** register any user accounts on the fresh MySQL database before migrating your SQLite data.
+:::
 
-![Migrate to MySQL](/assets/migrate-to-mysql.png)
+When migration finishes, you will see output similar to the following confirming success:
 
+![Migrate to MySQL success output](/assets/migrate-to-mysql.png)
