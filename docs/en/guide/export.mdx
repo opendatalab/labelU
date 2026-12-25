@@ -1,3 +1,7 @@
+---
+description: "Export LabelU annotations asynchronously to 9 training-ready dataset formats: JSON, COCO, YOLO, Mask PNG, Pascal VOC, LabelMe, XML, CSV, and TFRecord."
+---
+
 # Export Annotations
 
 LabelU supports exporting annotations into a wide range of dataset formats so you can feed labeled data directly into training and analytics pipelines.
@@ -294,3 +298,17 @@ Cuboid (`cuboidTool`), Bezier curves (`spline`), and Relation (`relationTool`) a
 :::
 
 ![Exported LabelMe JSON opened in LabelMe](/en/labelme-image.png)
+
+## Frequently Asked Questions (FAQ)
+
+### Which dataset export formats does LabelU support?
+
+LabelU supports asynchronous export to **9 formats**: `JSON` (full multimodal schema), `COCO` (2D boxes and polygons), `YOLO` (2D boxes), `Mask` (polygon RGB/grayscale PNG masks), `Pascal VOC` (2D boxes), `LabelMe` (boxes, polygons, points, and lines), `TFRecord`, `XML`, and `CSV`.
+
+### Are there export limitations for samples imported from S3 data sources?
+
+`JSON`, `COCO`, `Mask`, `Pascal VOC`, `XML`, and `CSV` export cleanly from database annotation records. `YOLO`, `LabelMe`, and `TFRecord` converters read original image files from local `MEDIA_ROOT`, so they do not apply to S3-referenced samples that are not stored locally.
+
+### Will exporting a large dataset time out?
+
+No. LabelU runs exports as background asynchronous jobs and polls progress from the UI before downloading the packaged file, preventing HTTP timeouts on large tasks.

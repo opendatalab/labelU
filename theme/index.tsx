@@ -6,11 +6,13 @@ import {
   setup,
 } from 'rspress/theme';
 import ImageLightbox from './components/ImageLightbox';
+import SeoHead from './components/SeoHead';
 
 export const Layout: React.FC<React.ComponentProps<typeof DefaultLayout>> = (props) => {
   return (
     <>
       <DefaultLayout {...props} />
+      <SeoHead />
       <ImageLightbox />
     </>
   );

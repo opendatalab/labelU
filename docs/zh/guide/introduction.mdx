@@ -1,3 +1,7 @@
+---
+description: "了解 LabelU 开源多模态数据标注平台的核心特性与概念，支持图像、视频、音频标注，AI 自动标注、S3 数据源导入、多人协同与 9 种数据集导出格式。"
+---
+
 # 产品简介
 
 ## 产品介绍
@@ -34,3 +38,21 @@ LabelU 提供覆盖数据导入、团队协同、智能辅助到结果导出的�
 | **标记（Annotation）** | 在画布或时间轴上创建的单个标注对象，例如一个矩形框、一个多边形、一个关键点或一个时间片段 |
 | **属性（Attribute）** | 对标签或标记的进一步结构化描述，例如为“车辆”添加属性“车辆遮挡率为 20%” |
 | **标注结果（Result）** | 标记 + 标签 + 属性组合而成的完整标注记录，可按多种标准格式导出 |
+
+## 常见问题（FAQ）
+
+### LabelU 是免费开源的吗？支持哪些操作系统与环境？
+
+LabelU 由 OpenDataLab 开源，采用 Apache-2.0 协议，可免费用于个人研究、团队内部与商业项目。后端基于 Python（要求 `Python >= 3.11`），支持在 Linux、macOS 和 Windows 上通过 `pip install labelu` 本地运行，也支持通过 Docker 容器化部署。
+
+### LabelU 支持哪些数据类型和标注任务？
+
+LabelU 原生覆盖**图像、视频、音频**三类多模态数据：图像支持 2D 拉框、多边形、多段线、关键点、立体框、关联关系及全局标签/文本；视频和音频支持时间轴片段分割、时间戳标记、全局分类与文本描述/转写。
+
+### LabelU 支持多人协作和大数据量存储吗？
+
+支持。任务创建者可为任务添加多名协作者，系统通过 WebSocket 实时锁定正在编辑的样本以防止并发覆盖。数据库默认内置 SQLite 便于单机起步，团队生产环境可无缝切换至 MySQL，并可接入 AWS S3 / MinIO 对象存储作为全局存储后端或任务级数据源。
+
+### 可以把 LabelU 的标注画布嵌入自有系统吗？
+
+可以。LabelU 底层的图像、视频和音频前端标注组件已独立开源为 [LabelU-Kit](https://github.com/opendatalab/labelU-kit)（`@labelu/image-annotator-react`、`@labelu/video-annotator-react`、`@labelu/audio-annotator-react`），可直接以 npm 包形式集成到自有 React 业务平台中。

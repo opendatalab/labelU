@@ -1,3 +1,7 @@
+---
+description: "Deploy LabelU in production with Docker and Docker Compose persistent volumes, full environment variable reference, global S3 storage backend, and Nginx WebSocket reverse proxy."
+---
+
 # Deployment
 
 LabelU supports both local execution and Docker-based production deployments. For a quick local Python installation, see [Installation](/en/guide/install).
@@ -166,3 +170,13 @@ server {
 :::tip
 When serving LabelU behind a reverse proxy (especially with HTTPS), set `--media-host` / `MEDIA_HOST` to your external public URL (e.g. `https://labelu.example.com`) so media assets load cleanly in the browser.
 :::
+
+## Frequently Asked Questions (FAQ)
+
+### What are the essential settings for running LabelU in Docker in production?
+
+Ensure three basics: 1) mount `/root/.local/share/labelu` to a persistent volume so database and uploaded media survive container restarts; 2) set a fixed `PASSWORD_SECRET_KEY` so JWT sessions and encrypted S3 credentials stay valid across restarts; 3) configure `MEDIA_HOST` / `--media-host` to your external public URL.
+
+### When should I switch from SQLite to MySQL?
+
+Built-in SQLite works well for local evaluation and single-user tasks. For concurrent multi-user collaboration, larger datasets, or managed database backups, follow [Use MySQL](/en/guide/migrate-to-mysql) to migrate cleanly to MySQL.

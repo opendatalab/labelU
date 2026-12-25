@@ -1,3 +1,7 @@
+---
+description: "LabelU 生产环境部署指南：涵盖 Dockerfile 与 Docker Compose 持久化部署、完整环境变量总表、全局 S3 存储后端与 Nginx WebSocket 反向代理配置。"
+---
+
 # 部署说明
 
 LabelU 支持本地快速运行以及基于 Docker 的生产环境部署。如果是本机快速体验，请参阅 [安装](/guide/install)。
@@ -166,3 +170,13 @@ server {
 :::tip
 使用反向代理（尤其是启用 HTTPS 后）时，请将启动参数 `--media-host` / 环境变量 `MEDIA_HOST` 设置为对外访问的完整域名地址（例如 `https://labelu.example.com`），确保浏览器正常加载媒体资源。
 :::
+
+## 常见问题（FAQ）
+
+### 生产环境使用 Docker 部署 LabelU 必须注意哪些配置？
+
+至少需要落实三项配置：1）将容器内的 `/root/.local/share/labelu` 挂载到持久化数据卷，防止重建容器丢失数据库与本地媒体；2）设置固定的 `PASSWORD_SECRET_KEY` 以保证登录令牌与 S3 凭据重启后仍有效；3）将 `MEDIA_HOST` / `--media-host` 设为外部可访问的完整 URL。
+
+### 什么时候应该从 SQLite 迁移到 MySQL？
+
+个人体验或小规模离线标注可直接沿用内置 SQLite；当有多名标注员并发协作、任务样本量增长或需要容器多实例运维时，建议按 [使用 MySQL](/guide/migrate-to-mysql) 切换至 MySQL 数据库。

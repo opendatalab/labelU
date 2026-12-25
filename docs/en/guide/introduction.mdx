@@ -1,3 +1,7 @@
+---
+description: "Overview of LabelU, OpenDataLab's open-source multimodal data annotation platform supporting image, video, and audio labeling, AI auto-annotation, S3 data sources, collaboration, and 9 export formats."
+---
+
 # Product Introduction
 
 ## Product Overview
@@ -34,3 +38,21 @@ LabelU provides an end-to-end labeling workflow spanning data ingestion, team co
 | **Annotation** | An individual object created during labeling, such as a bounding box, polygon, point, or time segment |
 | **Attribute** | Additional structured metadata describing a label or object, such as "occlusion rate: 20%" on a vehicle |
 | **Result** | A complete annotation record combining annotations, labels, and attributes, ready to export in standard dataset formats |
+
+## Frequently Asked Questions (FAQ)
+
+### Is LabelU free and open source? What environments are supported?
+
+Yes. LabelU is open-sourced by OpenDataLab under the Apache-2.0 license and is free for research, internal team workflows, and commercial use. It runs on Linux, macOS, and Windows via `pip install labelu` (requires `Python >= 3.11`) as well as via Docker containers.
+
+### Which data modalities and annotation tools does LabelU support?
+
+LabelU natively supports **image, video, and audio** annotation. Image tasks include 2D bounding boxes, polygons, polylines, keypoints, 3D cuboids, entity relations, and global tags/text. Video and audio tasks include timeline/waveform segmentation, timestamp markers, classification, and text descriptions or transcription.
+
+### Does LabelU support multi-user collaboration and object storage?
+
+Yes. Task creators can assign multiple collaborators with WebSocket real-time sample locking to avoid concurrent edit conflicts. LabelU ships with SQLite out of the box, supports migrating to MySQL for production workloads, and integrates with AWS S3 / MinIO as either task-level data sources or a global storage backend.
+
+### Can LabelU's annotation canvas be embedded into another web app?
+
+Yes. The underlying image, video, and audio annotators are independently open-sourced as [LabelU-Kit](https://github.com/opendatalab/labelU-kit) (`@labelu/image-annotator-react`, `@labelu/video-annotator-react`, and `@labelu/audio-annotator-react`) for direct React integration.

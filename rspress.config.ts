@@ -8,8 +8,6 @@ export default defineConfig({
   title: 'LabelU',
   lang: 'zh',
   base: '/labelU/',
-  description:
-    'LabelU is a comprehensive open-source multimodal data annotation platform for image, video, and audio datasets with AI auto-annotation, S3 data sources, and real-time team collaboration.',
   icon: '/logo.svg',
   logoText: 'LabelU',
   logo: {

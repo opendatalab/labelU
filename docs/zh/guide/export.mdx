@@ -1,3 +1,7 @@
+---
+description: "将 LabelU 标注结果异步导出为 JSON、COCO、YOLO、Mask PNG、Pascal VOC、LabelMe、XML、CSV、TFRecord 等 9 种主流模型训练数据集格式。"
+---
+
 # 导出标注
 
 LabelU 支持将标注结果导出为多种主流数据集格式，方便直接对接模型训练与数据分析流水线。
@@ -294,3 +298,17 @@ LabelMe 格式支持导出以下 4 种工具：
 :::
 
 ![LabelMe 工具打开导出结果示例](/zh/labelme-image.png)
+
+## 常见问题（FAQ）
+
+### LabelU 支持哪些主流训练数据集导出格式？
+
+LabelU 支持异步导出 **9 种格式**：`JSON`（全模态完整格式）、`COCO`（2D 框与多边形）、`YOLO`（2D 框）、`Mask`（多边形 RGB/灰度 PNG 掩码）、`Pascal VOC`（2D 框）、`LabelMe`（框/多边形/点/线）、`TFRecord`、`XML` 与 `CSV`。
+
+### 从 S3 数据源导入的样本在导出格式上有哪些限制？
+
+`JSON`、`COCO`、`Mask`、`Pascal VOC`、`XML`、`CSV` 可直接基于数据库中的标注结果导出；`YOLO`、`LabelMe` 与 `TFRecord` 转换器需要读取本地 `MEDIA_ROOT` 下的原始图像文件，因此不适用于未落盘的纯 S3 引用样本。
+
+### 导出大数据集时会不会请求超时？
+
+不会。LabelU 的数据导出采用后台异步任务队列执行，前端轮询任务进度并在打包完成后自动触发下载，避免样本量大时触发 HTTP 超时。

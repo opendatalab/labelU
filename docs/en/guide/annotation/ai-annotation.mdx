@@ -1,3 +1,7 @@
+---
+description: "Enable AI auto-annotation in LabelU using SAM 3, Florence-2, GroundingDINO + SAM ViT-B, or a custom HTTP model server for single-image and batch pre-labeling."
+---
+
 # AI Auto-Annotation
 
 LabelU supports connecting external AI model services to automatically annotate image datasets. AI-generated predictions are loaded as pre-annotations, providing a fast starting point for human review and refinement.
@@ -333,3 +337,17 @@ The three built-in reference servers implement `rectTool` and `polygonTool`, whi
 | `lineTool` | Custom model protocol | `{ "type": "line", "points": [{ "x": 50, "y": 100 }, ...] }` |
 
 Optional common field: `score` (confidence score, stored under `attributes.score`).
+
+## Frequently Asked Questions (FAQ)
+
+### Which AI models work out of the box with LabelU?
+
+LabelU ships three reference model servers under `model_server/`: **SAM 3**, **Florence-2**, and **GroundingDINO + SAM ViT-B**, all supporting bounding boxes (`rectTool`) and polygons (`polygonTool`). Any custom model server implementing the HTTP POST protocol can also be connected, with additional backend protocol support for keypoints (`pointTool`) and polylines (`lineTool`).
+
+### Why did my `.env` settings for AI auto-annotation not take effect?
+
+LabelU does not automatically read `.env` files when launched via the CLI, and the `--media-host` CLI flag defaults to `http://localhost:8000`, overriding the `MEDIA_HOST` environment variable. Export environment variables directly in your shell (or use `docker run --env-file`) and pass `--media-host http://<host>:8000` explicitly when the model server runs on another host or container.
+
+### Does AI auto-annotation support video/audio, or overwrite existing labels?
+
+AI auto-annotation currently supports **image tasks** in both single-image and task-level batch modes. Predictions are saved as pre-annotations for human review, and batch auto-annotation targets unlabeled samples so completed manual work is preserved.

@@ -1,3 +1,7 @@
+---
+description: "Connect AWS S3, MinIO, or S3-compatible object storage as data sources in LabelU to browse buckets and import samples without duplicating files, including PASSWORD_SECRET_KEY and CORS setup."
+---
+
 # S3 Data Source Import
 
 In addition to local file uploads, LabelU supports importing datasets directly from S3-compatible object storage services (such as AWS S3, MinIO, and Alibaba Cloud OSS). S3 import stores references to remote objects without copying source files to LabelU's local storage.
@@ -91,3 +95,13 @@ Because the browser loads images, videos, and audio directly from presigned S3 U
 ## Next Step
 
 Once your data is imported, proceed to [Annotation Config](/en/guide/task/config) to configure annotation tools and labels. For details on how S3-referenced samples behave across export formats, see [Export Annotations](/en/guide/export).
+
+## Frequently Asked Questions (FAQ)
+
+### Does importing from an S3 data source duplicate files onto the LabelU server?
+
+No. Importing from S3 stores only object references in the database and serves media via short-lived presigned URLs. Deleting a sample in LabelU does not delete the original file in your S3 or MinIO bucket.
+
+### Why did my saved S3 data source stop working after restarting LabelU?
+
+S3 credentials are encrypted in the database using a key derived from `PASSWORD_SECRET_KEY`. If `PASSWORD_SECRET_KEY` is not fixed in your environment, LabelU generates a new random key on restart and cannot decrypt previously saved credentials. Always generate a fixed 64-hex-character key with `openssl rand -hex 32` for persistent deployments.

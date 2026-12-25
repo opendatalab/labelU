@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "rspress dev",
-    "build": "rspress build",
+    "build": "rspress build && node scripts/generate-seo-geo.mjs",
     "preview": "rspress preview"
   },
   "dependencies": {
