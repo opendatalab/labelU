@@ -1,13 +1,27 @@
 import jsonschema from './audio-schema.json';
 import JsonSchemaTable from 'components/SchemaTable';
 
-# Audio pre-anotation schema
+# 音频预标注格式（JSONL）
 
-## Schema
+:::warning 注意
+`.jsonl`（JSON Lines）文件要求**每一行必须是一个压缩后的单行 JSON 对象**（不要包含多余空行）。下方提供的格式化 JSON 仅便于阅读，实际导入前请将每条样本压缩为单行。
+
+同时，每条记录中的 `sample_name` 必须与任务中已上传的音频文件名（含扩展名，如 `sample.mp3`）一致，且同一任务内不可重复。
+:::
+
+## 字段说明
 
 <JsonSchemaTable schema={jsonschema} />
 
-### Example
+## 示例
+
+### 单行 JSONL 格式（实际导入格式）
+
+```json
+{"sample_name":"sample.mp3","config":{"audioSegmentTool":[{"color":"#ff6600","key":"标签-1","value":"label-1"}],"audioFrameTool":[{"color":"#0040ff","key":"标签-1","value":"label-1"}]},"meta_data":{"duration":122.0},"annotations":{"audioSegmentTool":{"toolName":"audioSegmentTool","result":[{"id":"58gz4irdvip","start":4.26,"end":8.85,"order":1,"label":"label-1","attributes":{"car":["smart"]}}]},"audioFrameTool":{"toolName":"audioFrameTool","result":[{"id":"cbqbst6gj5f","time":5.66,"label":"label-1","order":3,"attributes":{"contains":"Hello"}}]},"textTool":{"toolName":"textTool","result":[{"id":"js6htkz785h","type":"text","value":{"text-label-1":"Sample description"}}]},"tagTool":{"toolName":"tagTool","result":[{"id":"qw8nbms13h","type":"tag","value":{"tag-label-1":["tag-label-1-1"]}}]}}}
+```
+
+### 格式化展示（仅供阅读）
 
 ```json
 {
@@ -37,8 +51,8 @@ import JsonSchemaTable from 'components/SchemaTable';
       "result": [
         {
           "id": "58gz4irdvip",
-          "start": 4.2634441087613295,
-          "end": 8.845921,
+          "start": 4.26,
+          "end": 8.85,
           "order": 1,
           "label": "label-1",
           "attributes": {
@@ -52,7 +66,7 @@ import JsonSchemaTable from 'components/SchemaTable';
       "result": [
         {
           "id": "cbqbst6gj5f",
-          "time": 5.6555891238670695,
+          "time": 5.66,
           "label": "label-1",
           "order": 3,
           "attributes": {
@@ -68,7 +82,7 @@ import JsonSchemaTable from 'components/SchemaTable';
           "id": "js6htkz785h",
           "type": "text",
           "value": {
-            "text-label-1": "acasdqwe"
+            "text-label-1": "Sample description"
           }
         }
       ]

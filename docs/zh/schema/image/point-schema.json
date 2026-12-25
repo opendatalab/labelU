@@ -46,5 +46,5 @@
       "description": "标注类别"
     }
   },
-  "required": ["x", "y", "width", "height", "id", "order", "label"]
+  "required": ["x", "y", "id", "order", "label"]
 }

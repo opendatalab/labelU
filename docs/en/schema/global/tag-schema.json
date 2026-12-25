@@ -5,20 +5,24 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "identifier"
+      "description": "Unique identifier"
     },
     "type": {
       "type": "string",
       "const": "tag",
-      "default": "tag"
+      "default": "tag",
+      "description": "Annotation type, fixed as tag"
     },
     "value": {
       "type": "object",
-      "description": "Tag classification",
+      "description": "Tag classification result, key-value pairs (values are arrays of option values)",
       "additionalProperties": {
         "anyOf": [
           {
-            "type": "string"
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         ]
       }

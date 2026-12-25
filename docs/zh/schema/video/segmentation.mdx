@@ -1,11 +1,13 @@
 import jsonschema from './segmentation-schema.json';
 import JsonSchemaTable from 'components/SchemaTable';
 
-# Video segmentation schema
+# 视频片段分割标注格式
+
+## 字段说明
 
 <JsonSchemaTable schema={jsonschema} />
 
-## Example
+## 示例
 
 ```json
 {
@@ -13,8 +15,8 @@ import JsonSchemaTable from 'components/SchemaTable';
   "result": [
     {
       "id": "dtgvrzgfgcp",
-      "start": 5.713595166163143,
-      "end": 9.89003,
+      "start": 5.71,
+      "end": 9.89,
       "order": 2,
       "label": "label-1",
       "attributes": {

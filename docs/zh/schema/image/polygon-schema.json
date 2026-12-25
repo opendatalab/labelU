@@ -79,5 +79,5 @@
       "description": "标注类别"
     }
   },
-  "required": ["type", "points", "x", "y", "width", "height", "id", "order", "label"]
+  "required": ["type", "points", "id", "order", "label"]
 }

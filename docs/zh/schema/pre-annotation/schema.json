@@ -3,25 +3,25 @@
   "type": "object",
   "properties": {
     "id": {
-      "type": "string",
-      "description": "唯一标识"
+      "type": "number",
+      "description": "样本唯一标识（可选，从 LabelU 导出时附带，不影响预标注导入）"
     },
     "result": {
       "type": "string",
-      "description": "标注结果的 json 字符串"
+      "description": "标注结果的 JSON 字符串"
     },
     "url": {
       "type": "string",
-      "description": "样本文件的 http url"
+      "description": "样本文件的 HTTP URL"
     },
     "folder": {
       "type": "string",
-      "description": "样本文件所在的文件夹"
+      "description": "样本文件所在的文件夹（可选）"
     },
     "fileName": {
       "type": "string",
-      "description": "样本文件名"
+      "description": "样本文件名（含扩展名）"
     }
   },
-  "required": ["id", "result", "url", "folder", "fileName"]
+  "required": ["result", "url", "fileName"]
 }

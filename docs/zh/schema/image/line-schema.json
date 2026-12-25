@@ -82,5 +82,5 @@
       "description": "标注类别"
     }
   },
-  "required": ["type", "points", "id", "", "order", "label"]
+  "required": ["type", "points", "id", "order", "label"]
 }

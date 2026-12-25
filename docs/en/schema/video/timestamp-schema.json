@@ -4,7 +4,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": ""
+      "description": "Unique identifier"
     },
     "time": {
       "type": "number",

@@ -1,5 +1,5 @@
 {
-  "$schema": "http://json-schema.org/draft-04/schema#",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
     "width": {
@@ -35,7 +35,10 @@
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -53,7 +56,10 @@
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -71,7 +77,10 @@
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -89,7 +98,10 @@
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -107,7 +119,31 @@
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string",
+                "const": "relationTool",
+                "default": "relationTool"
+              },
+              "result": {
+                "description": "标注结果",
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/RelationTool"
+                }
+              }
+            },
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -130,7 +166,7 @@
                     "type": {
                       "type": "string",
                       "const": "text",
-                      "description": "文本类型: text（文本）"
+                      "description": "文本类型：text（文本）"
                     },
                     "value": {
                       "type": "object",
@@ -143,11 +179,18 @@
                       },
                       "description": "文本内容"
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -169,10 +212,12 @@
                     },
                     "type": {
                       "type": "string",
-                      "const": "tag"
+                      "const": "tag",
+                      "description": "标签类型：tag（标签分类）"
                     },
                     "value": {
                       "type": "object",
+                      "description": "标签分类结果",
                       "additionalProperties": {
                         "anyOf": [
                           {
@@ -184,17 +229,28 @@
                         ]
                       }
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           }
         ]
       }
     }
   },
-  "required": ["id", "result", "url", "folder", "fileName"],
+  "required": [
+    "width",
+    "height",
+    "annotations"
+  ],
   "definitions": {
     "PointTool": {
       "type": "object",
@@ -205,11 +261,11 @@
         },
         "x": {
           "type": "number",
-          "description": "x坐标"
+          "description": "x 坐标"
         },
         "y": {
           "type": "number",
-          "description": "y坐标"
+          "description": "y 坐标"
         },
         "visible": {
           "type": "boolean",
@@ -243,25 +299,33 @@
           "description": "标注类别"
         }
       },
-      "required": ["x", "y", "id", "order", "label"]
+      "required": [
+        "x",
+        "y",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "LineTool": {
-      "title": "Generated schema for Root",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "description": "唯一标识"
         },
-        "lineType": {
+        "type": {
           "type": "string",
-          "description": "线条类型: line（直线），spline（曲线）",
+          "description": "线条类型：line（直线），spline（曲线）",
           "default": "line",
-          "enum": ["line", "spline"]
+          "enum": [
+            "line",
+            "spline"
+          ]
         },
         "controlPoints": {
           "type": "array",
-          "description": "控制点列表",
+          "description": "贝塞尔曲线控制点列表",
           "items": {
             "$ref": "#/definitions/Point"
           }
@@ -275,7 +339,8 @@
         },
         "visible": {
           "type": "boolean",
-          "description": "是否可见"
+          "description": "是否可见",
+          "default": true
         },
         "attributes": {
           "type": "object",
@@ -295,15 +360,22 @@
           }
         },
         "order": {
-          "type": "number",
-          "description": "标注顺序"
+          "type": "integer",
+          "description": "标注顺序",
+          "minimum": 0
         },
         "label": {
           "type": "string",
           "description": "标注类别"
         }
       },
-      "required": ["lineType", "points", "id", "", "order", "label"]
+      "required": [
+        "type",
+        "points",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "PolygonTool": {
       "type": "object",
@@ -312,22 +384,25 @@
           "type": "string",
           "description": "唯一标识"
         },
-        "lineType": {
+        "type": {
           "type": "string",
-          "description": "线条类型: line（直线），spline（曲线）",
+          "description": "线条类型：line（直线），spline（曲线）",
           "default": "line",
-          "enum": ["line", "spline"]
+          "enum": [
+            "line",
+            "spline"
+          ]
         },
         "controlPoints": {
           "type": "array",
-          "description": "控制点列表",
+          "description": "贝塞尔曲线控制点列表",
           "items": {
             "$ref": "#/definitions/Point"
           }
         },
         "points": {
           "type": "array",
-          "description": "线条点列表",
+          "description": "多边形顶点列表",
           "items": {
             "$ref": "#/definitions/Point"
           }
@@ -364,7 +439,13 @@
           "description": "标注类别"
         }
       },
-      "required": ["lineType", "points", "x", "y", "width", "height", "id", "order", "label"]
+      "required": [
+        "type",
+        "points",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "RectTool": {
       "type": "object",
@@ -375,11 +456,11 @@
         },
         "x": {
           "type": "number",
-          "description": "拉框左上角x坐标"
+          "description": "拉框左上角 x 坐标"
         },
         "y": {
           "type": "number",
-          "description": "拉框左上角y坐标"
+          "description": "拉框左上角 y 坐标"
         },
         "width": {
           "type": "number",
@@ -421,7 +502,15 @@
           "description": "标注类别"
         }
       },
-      "required": ["x", "y", "width", "height", "id", "order", "label"]
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "CuboidTool": {
       "type": "object",
@@ -432,7 +521,7 @@
         },
         "direction": {
           "type": "string",
-          "description": "正面方向: front（前面），back（后面），left（左侧面），right（右侧面）",
+          "description": "正面方向：front（前面），back（后面），left（左侧面），right（右侧面）",
           "default": "front"
         },
         "front": {
@@ -444,55 +533,80 @@
               "description": "左上角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "tr": {
               "type": "object",
               "description": "右上角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "br": {
               "type": "object",
               "description": "右下角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "bl": {
               "type": "object",
               "description": "左下角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             }
           },
-          "required": ["tl", "tr", "br", "bl"]
+          "required": [
+            "tl",
+            "tr",
+            "br",
+            "bl"
+          ]
         },
         "back": {
           "type": "object",
@@ -503,55 +617,80 @@
               "description": "左上角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "tr": {
               "type": "object",
               "description": "右上角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "br": {
               "type": "object",
               "description": "右下角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             },
             "bl": {
               "type": "object",
               "description": "左下角坐标",
               "properties": {
                 "x": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "x 坐标"
                 },
                 "y": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "y 坐标"
                 }
               },
-              "required": ["x", "y"]
+              "required": [
+                "x",
+                "y"
+              ]
             }
           },
-          "required": ["tl", "tr", "br", "bl"]
+          "required": [
+            "tl",
+            "tr",
+            "br",
+            "bl"
+          ]
         },
         "visible": {
           "type": "boolean",
@@ -585,7 +724,69 @@
           "description": "标注类别"
         }
       },
-      "required": ["direction", "front", "back", "x", "y", "width", "height", "id", "order", "label"]
+      "required": [
+        "direction",
+        "front",
+        "back",
+        "id",
+        "order",
+        "label"
+      ]
+    },
+    "RelationTool": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "唯一标识"
+        },
+        "sourceId": {
+          "type": "string",
+          "description": "起始标注 ID"
+        },
+        "targetId": {
+          "type": "string",
+          "description": "目标标注 ID"
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "是否可见",
+          "default": true
+        },
+        "attributes": {
+          "type": "object",
+          "description": "类别属性，键值对",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "order": {
+          "type": "integer",
+          "description": "标注顺序",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string",
+          "description": "标注类别"
+        }
+      },
+      "required": [
+        "sourceId",
+        "targetId",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "TextTool": {
       "type": "array",
@@ -599,7 +800,7 @@
           "type": {
             "type": "string",
             "const": "text",
-            "description": "文本类型: text（文本）"
+            "description": "文本类型：text（文本）"
           },
           "value": {
             "type": "object",
@@ -612,7 +813,11 @@
             },
             "description": "文本内容"
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "TagTool": {
@@ -626,10 +831,12 @@
           },
           "type": {
             "type": "string",
-            "const": "tag"
+            "const": "tag",
+            "description": "标签类型：tag（标签分类）"
           },
           "value": {
             "type": "object",
+            "description": "标签分类结果",
             "additionalProperties": {
               "anyOf": [
                 {
@@ -641,7 +848,11 @@
               ]
             }
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "Attribute": {
@@ -666,14 +877,17 @@
       "properties": {
         "x": {
           "type": "number",
-          "description": "x坐标"
+          "description": "x 坐标"
         },
         "y": {
           "type": "number",
-          "description": "y坐标"
+          "description": "y 坐标"
         }
       },
-      "required": ["x", "y"]
+      "required": [
+        "x",
+        "y"
+      ]
     }
   }
 }

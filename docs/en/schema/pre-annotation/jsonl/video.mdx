@@ -1,13 +1,27 @@
 import jsonschema from './video-schema.json';
 import JsonSchemaTable from 'components/SchemaTable';
 
-# Video pre-anotation schema
+# Video pre-annotation schema (JSONL)
+
+:::warning Note
+`.jsonl` (JSON Lines) files require **one compact, single-line JSON object per line** (with no trailing blank lines). The pretty-printed JSON below is for readability only — minify each sample record to a single line before importing.
+
+In addition, `sample_name` must match the filename (including extension, e.g. `sample.mp4`) of an uploaded video in the task and must be unique within the same task.
+:::
 
 ## Schema
 
 <JsonSchemaTable schema={jsonschema} />
 
-### Example
+## Example
+
+### Single-line JSONL (for import)
+
+```json
+{"sample_name":"sample.mp4","config":{"videoSegmentTool":[{"color":"#ff6600","key":"Label 1","value":"label-1"}],"videoFrameTool":[{"color":"#0040ff","key":"Label 1","value":"label-1"}]},"meta_data":{"duration":122.0},"annotations":{"videoSegmentTool":{"toolName":"videoSegmentTool","result":[{"id":"58gz4irdvip","start":4.26,"end":8.85,"order":1,"label":"label-1","attributes":{"car":["smart"]}}]},"videoFrameTool":{"toolName":"videoFrameTool","result":[{"id":"cbqbst6gj5f","time":5.66,"label":"label-1","order":3,"attributes":{"contains":"Hello"}}]},"textTool":{"toolName":"textTool","result":[{"id":"js6htkz785h","type":"text","value":{"text-label-1":"Sample description"}}]},"tagTool":{"toolName":"tagTool","result":[{"id":"qw8nbms13h","type":"tag","value":{"tag-label-1":["tag-label-1-1"]}}]}}}
+```
+
+### Formatted view (for readability only)
 
 ```json
 {
@@ -16,14 +30,14 @@ import JsonSchemaTable from 'components/SchemaTable';
     "videoSegmentTool": [
       {
         "color": "#ff6600",
-        "key": "标签-1",
+        "key": "Label 1",
         "value": "label-1"
       }
     ],
     "videoFrameTool": [
       {
         "color": "#0040ff",
-        "key": "标签-1",
+        "key": "Label 1",
         "value": "label-1"
       }
     ]
@@ -37,14 +51,12 @@ import JsonSchemaTable from 'components/SchemaTable';
       "result": [
         {
           "id": "58gz4irdvip",
-          "start": 4.2634441087613295,
-          "end": 8.845921,
+          "start": 4.26,
+          "end": 8.85,
           "order": 1,
           "label": "label-1",
           "attributes": {
-            "car": [
-              "smart"
-            ]
+            "car": ["smart"]
           }
         }
       ]
@@ -54,7 +66,7 @@ import JsonSchemaTable from 'components/SchemaTable';
       "result": [
         {
           "id": "cbqbst6gj5f",
-          "time": 5.6555891238670695,
+          "time": 5.66,
           "label": "label-1",
           "order": 3,
           "attributes": {
@@ -70,7 +82,7 @@ import JsonSchemaTable from 'components/SchemaTable';
           "id": "js6htkz785h",
           "type": "text",
           "value": {
-            "text-label-1": "acasdqwe"
+            "text-label-1": "Sample description"
           }
         }
       ]
@@ -82,9 +94,7 @@ import JsonSchemaTable from 'components/SchemaTable';
           "id": "qw8nbms13h",
           "type": "tag",
           "value": {
-            "tag-label-1": [
-              "tag-label-1-1"
-            ]
+            "tag-label-1": ["tag-label-1-1"]
           }
         }
       ]

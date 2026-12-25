@@ -1,14 +1,14 @@
 {
-  "$schema": "http://json-schema.org/draft-04/schema#",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
     "duration": {
-      "type": "integer",
-      "description": "音频时长"
+      "type": "number",
+      "description": "Audio duration (in seconds)"
     },
     "annotations": {
       "type": "array",
-      "description": "标注信息",
+      "description": "Annotation items",
       "items": {
         "anyOf": [
           {
@@ -16,32 +16,42 @@
             "properties": {
               "toolName": {
                 "type": "string",
-                "const": "audioSegmentTool"
+                "const": "audioSegmentTool",
+                "default": "audioSegmentTool"
               },
               "result": {
+                "description": "Annotation results",
                 "type": "array",
                 "items": {
                   "$ref": "#/definitions/SegmentTool"
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
             "properties": {
               "toolName": {
                 "type": "string",
-                "const": "audioFrameTool"
+                "const": "audioFrameTool",
+                "default": "audioFrameTool"
               },
               "result": {
+                "description": "Annotation results",
                 "type": "array",
                 "items": {
                   "$ref": "#/definitions/FrameTool"
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -52,19 +62,19 @@
                 "default": "textTool"
               },
               "result": {
-                "description": "标注结果",
+                "description": "Annotation results",
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "唯一标识"
+                      "description": "Unique identifier"
                     },
                     "type": {
                       "type": "string",
                       "const": "text",
-                      "description": "文本类型: text（文本）"
+                      "description": "Text type: text"
                     },
                     "value": {
                       "type": "object",
@@ -75,13 +85,20 @@
                           }
                         ]
                       },
-                      "description": "文本内容"
+                      "description": "Text content"
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -92,21 +109,23 @@
                 "default": "tagTool"
               },
               "result": {
-                "description": "标注结果",
+                "description": "Annotation results",
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "唯一标识"
+                      "description": "Unique identifier"
                     },
                     "type": {
                       "type": "string",
-                      "const": "tag"
+                      "const": "tag",
+                      "description": "Tag type: tag"
                     },
                     "value": {
                       "type": "object",
+                      "description": "Tag classification result",
                       "additionalProperties": {
                         "anyOf": [
                           {
@@ -118,41 +137,51 @@
                         ]
                       }
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           }
         ]
       }
     }
   },
-  "required": ["id", "result", "url", "folder", "fileName"],
+  "required": [
+    "duration",
+    "annotations"
+  ],
   "definitions": {
     "FrameTool": {
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "唯一标识"
+          "description": "Unique identifier"
         },
         "time": {
           "type": "number",
-          "description": "时间点"
+          "description": "Timestamp (in seconds)"
         },
         "order": {
           "type": "integer",
-          "description": "标注顺序",
+          "description": "Annotation order",
           "minimum": 0
         },
         "label": {
           "type": "string",
-          "description": "标注类别"
+          "description": "Annotation category"
         },
         "attributes": {
           "type": "object",
-          "description": "类别属性，键值对",
+          "description": "Category attributes, key-value pairs",
           "additionalProperties": {
             "anyOf": [
               {
@@ -168,35 +197,40 @@
           }
         }
       },
-      "required": ["time", "id", "order", "label"]
+      "required": [
+        "time",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "SegmentTool": {
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "唯一标识"
+          "description": "Unique identifier"
         },
         "start": {
           "type": "number",
-          "description": "开始时间点"
+          "description": "Start time (in seconds)"
         },
         "end": {
           "type": "number",
-          "description": "结束时间点"
+          "description": "End time (in seconds)"
         },
         "order": {
           "type": "integer",
-          "description": "标注顺序",
+          "description": "Annotation order",
           "minimum": 0
         },
         "label": {
           "type": "string",
-          "description": "标注类别"
+          "description": "Annotation category"
         },
         "attributes": {
           "type": "object",
-          "description": "类别属性，键值对",
+          "description": "Category attributes, key-value pairs",
           "additionalProperties": {
             "anyOf": [
               {
@@ -212,7 +246,13 @@
           }
         }
       },
-      "required": ["start", "end", "id", "order", "label"]
+      "required": [
+        "start",
+        "end",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "TextTool": {
       "type": "array",
@@ -221,12 +261,12 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "唯一标识"
+            "description": "Unique identifier"
           },
           "type": {
             "type": "string",
             "const": "text",
-            "description": "文本类型: text（文本）"
+            "description": "Text type: text"
           },
           "value": {
             "type": "object",
@@ -237,9 +277,13 @@
                 }
               ]
             },
-            "description": "文本内容"
+            "description": "Text content"
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "TagTool": {
@@ -249,14 +293,16 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "唯一标识"
+            "description": "Unique identifier"
           },
           "type": {
             "type": "string",
-            "const": "tag"
+            "const": "tag",
+            "description": "Tag type: tag"
           },
           "value": {
             "type": "object",
+            "description": "Tag classification result",
             "additionalProperties": {
               "anyOf": [
                 {
@@ -268,12 +314,16 @@
               ]
             }
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "Attribute": {
       "type": "object",
-      "description": "类别属性，键值对",
+      "description": "Category attributes, key-value pairs",
       "additionalProperties": {
         "anyOf": [
           {
@@ -287,20 +337,6 @@
           }
         ]
       }
-    },
-    "Point": {
-      "type": "object",
-      "properties": {
-        "x": {
-          "type": "number",
-          "description": "x坐标"
-        },
-        "y": {
-          "type": "number",
-          "description": "y坐标"
-        }
-      },
-      "required": ["x", "y"]
     }
   }
 }

@@ -10,11 +10,12 @@
     "type": {
       "type": "string",
       "const": "text",
-      "default": "text"
+      "default": "text",
+      "description": "文本类型，固定为 text"
     },
     "value": {
       "type": "object",
-      "description": "文本内容",
+      "description": "文本内容，键值对",
       "additionalProperties": {
         "anyOf": [
           {
@@ -23,7 +24,6 @@
         ]
       }
     }
-
   },
   "required": ["id", "type"]
 }

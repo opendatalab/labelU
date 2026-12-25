@@ -1,11 +1,11 @@
-# Sample workflow for building and deploying a Gatsby site to GitHub Pages
+# Workflow for building and deploying the LabelU Rspress documentation site to GitHub Pages
 #
-# To get started with Gatsby see: https://www.gatsbyjs.com/docs/quick-start/
+# To get started with Rspress see: https://rspress.dev/
 #
 name: Documentation
 
 on:
-  # Runs on pushes targeting the default branch
+  # Runs on pushes targeting the website branch
   push:
     branches: ['website']
 
@@ -35,19 +35,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Install Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: 18.16.1
+          node-version: 20
 
-      - uses: pnpm/action-setup@v2
-        name: Install pnpm
+      - name: Install pnpm
         id: pnpm-install
+        uses: pnpm/action-setup@v4
         with:
-          version: 7
-          run_install: false
+          version: 9
 
       - name: Get pnpm store directory
         id: pnpm-cache
@@ -55,8 +54,8 @@ jobs:
         run: |
           echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
 
-      - uses: actions/cache@v3
-        name: Setup pnpm cache
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -91,8 +90,3 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-      - name: Get the date
-        id: date
-        run: echo "::set-output name=date::$(date +'%Y-%m-%d')"
-        shell: bash
-        

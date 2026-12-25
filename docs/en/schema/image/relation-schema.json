@@ -4,24 +4,24 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "唯一标识"
+      "description": "Unique identifier"
     },
     "sourceId": {
       "type": "string",
-      "description": "起始标注id"
+      "description": "Source annotation ID"
     },
     "targetId": {
       "type": "string",
-      "description": "目标标注id"
+      "description": "Target annotation ID"
     },
     "visible": {
       "type": "boolean",
-      "description": "是否可见",
+      "description": "Visibility",
       "default": true
     },
     "attributes": {
       "type": "object",
-      "description": "类别属性，键值对",
+      "description": "Category attributes, key-value pairs",
       "additionalProperties": {
         "anyOf": [
           {
@@ -38,12 +38,12 @@
     },
     "order": {
       "type": "integer",
-      "description": "标注顺序",
+      "description": "Annotation order",
       "minimum": 0
     },
     "label": {
       "type": "string",
-      "description": "标注类别"
+      "description": "Annotation category"
     }
   },
   "required": ["sourceId", "targetId", "id", "order", "label"]
