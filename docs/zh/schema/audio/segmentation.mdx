@@ -1,11 +1,13 @@
 import jsonschema from './segmentation-schema.json';
 import JsonSchemaTable from 'components/SchemaTable';
 
-# Audio segmentation schema
+# 音频片段分割标注格式
+
+## 字段说明
 
 <JsonSchemaTable schema={jsonschema} />
 
-## Example
+## 示例
 
 ```json
 {
@@ -13,8 +15,8 @@ import JsonSchemaTable from 'components/SchemaTable';
   "result": [
     {
       "id": "58gz4irdvip",
-      "start": 4.2634441087613295,
-      "end": 8.845921,
+      "start": 4.26,
+      "end": 8.85,
       "order": 1,
       "label": "label-1",
       "attributes": {

@@ -5,35 +5,35 @@
   "properties": {
     "key": {
       "type": "string",
-      "description": "标签名称"
+      "description": "Label display name"
     },
     "value": {
       "type": "string",
-      "description": "标签值"
+      "description": "Label value"
     },
     "type": {
       "type": "string",
       "const": "string",
-      "description": "标签属性为文本类型",
+      "description": "Text attribute type, fixed as string",
       "default": "string"
     },
     "max_length": {
       "type": ["number", "null"],
-      "description": "最大字符长度"
+      "description": "Maximum character length"
     },
     "regexp": {
       "type": "string",
-      "description": "字符正则验证"
+      "description": "Regular expression for validation"
     },
     "stringType": {
       "type": "string",
       "enum": ["text", "number", "regexp", "english", "order"],
       "default": "text",
-      "description": "字符类型"
+      "description": "String format type"
     },
     "defaultValue": {
       "type": "string",
-      "description": "默认值"
+      "description": "Default value"
     }
   },
   "required": ["key", "value", "type"]

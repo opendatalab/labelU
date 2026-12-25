@@ -5,16 +5,17 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "identifier"
+      "description": "Unique identifier"
     },
     "type": {
       "type": "string",
       "const": "text",
-      "default": "text"
+      "default": "text",
+      "description": "Annotation type, fixed as text"
     },
     "value": {
       "type": "object",
-      "description": "Text content",
+      "description": "Text content, key-value pairs",
       "additionalProperties": {
         "anyOf": [
           {
@@ -23,7 +24,6 @@
         ]
       }
     }
-
   },
   "required": ["id", "type"]
 }

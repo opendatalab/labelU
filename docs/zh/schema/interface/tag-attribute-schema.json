@@ -14,28 +14,32 @@
     "type": {
       "type": "string",
       "enum": ["array", "enum"],
-      "description": "标签属性为选择类型",
+      "description": "标签属性为选择类型：enum（单选）或 array（多选）",
       "default": "enum"
     },
     "required": {
       "type": "boolean",
+      "description": "是否必填",
       "default": false
     },
-
     "options": {
       "type": "array",
+      "description": "可选项列表",
       "items": {
         "type": "object",
         "properties": {
           "isDefault": {
             "type": "boolean",
+            "description": "是否为默认选中项",
             "default": false
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "description": "选项名称"
           },
           "value": {
-            "type": "string"
+            "type": "string",
+            "description": "选项值"
           }
         },
         "required": ["key", "value"]

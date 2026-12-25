@@ -5,37 +5,41 @@
   "properties": {
     "key": {
       "type": "string",
-      "description": "标签名称"
+      "description": "Label display name"
     },
     "value": {
       "type": "string",
-      "description": "标签值"
+      "description": "Label value"
     },
     "type": {
       "type": "string",
       "enum": ["array", "enum"],
-      "description": "标签属性为选择类型",
+      "description": "Selection attribute type: enum (single select) or array (multi-select)",
       "default": "enum"
     },
     "required": {
       "type": "boolean",
+      "description": "Whether this attribute is required",
       "default": false
     },
-
     "options": {
       "type": "array",
+      "description": "Available options",
       "items": {
         "type": "object",
         "properties": {
           "isDefault": {
             "type": "boolean",
+            "description": "Whether this option is selected by default",
             "default": false
           },
           "key": {
-            "type": "string"
+            "type": "string",
+            "description": "Option display name"
           },
           "value": {
-            "type": "string"
+            "type": "string",
+            "description": "Option value"
           }
         },
         "required": ["key", "value"]

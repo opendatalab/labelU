@@ -3,25 +3,25 @@
   "type": "object",
   "properties": {
     "id": {
-      "type": "string",
-      "description": ""
+      "type": "number",
+      "description": "Sample ID exported from LabelU (optional; does not affect pre-annotation import)"
     },
     "result": {
       "type": "string",
-      "description": "json string"
+      "description": "JSON string containing the annotation result"
     },
     "url": {
       "type": "string",
-      "description": "http url of the sample file"
+      "description": "HTTP URL of the sample file"
     },
     "folder": {
       "type": "string",
-      "description": "directory of the sample file"
+      "description": "Directory of the sample file (optional)"
     },
     "fileName": {
       "type": "string",
-      "description": ""
+      "description": "Sample file name (with extension)"
     }
   },
-  "required": ["id", "result", "url", "folder", "fileName"]
+  "required": ["result", "url", "fileName"]
 }

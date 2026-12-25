@@ -4,26 +4,26 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "唯一标识"
+      "description": "Unique identifier"
     },
     "type": {
       "type": "string",
-      "description": "线条类型: line（直线），spline（曲线）",
+      "description": "Line type: line (straight line), spline (curve)",
       "default": "line"
     },
     "controlPoints": {
       "type": "array",
-      "description": "贝塞尔曲线控制点列表",
+      "description": "Bezier curve control points",
       "items": {
         "type": "object",
         "properties": {
           "x": {
             "type": "number",
-            "description": "x坐标"
+            "description": "X coordinate"
           },
           "y": {
             "type": "number",
-            "description": "y坐标"
+            "description": "Y coordinate"
           }
         },
         "required": ["x", "y"]
@@ -31,17 +31,17 @@
     },
     "points": {
       "type": "array",
-      "description": "标注点列表",
+      "description": "Polygon vertices",
       "items": {
         "type": "object",
         "properties": {
           "x": {
             "type": "number",
-            "description": "x坐标"
+            "description": "X coordinate"
           },
           "y": {
             "type": "number",
-            "description": "y坐标"
+            "description": "Y coordinate"
           }
         },
         "required": ["x", "y"]
@@ -49,12 +49,12 @@
     },
     "visible": {
       "type": "boolean",
-      "description": "是否可见",
+      "description": "Visibility",
       "default": true
     },
     "attributes": {
       "type": "object",
-      "description": "类别属性，键值对",
+      "description": "Category attributes, key-value pairs",
       "additionalProperties": {
         "anyOf": [
           {
@@ -71,13 +71,13 @@
     },
     "order": {
       "type": "integer",
-      "description": "标注顺序",
+      "description": "Annotation order",
       "minimum": 0
     },
     "label": {
       "type": "string",
-      "description": "标注类别"
+      "description": "Annotation category"
     }
   },
-  "required": ["type", "points", "x", "y", "width", "height", "id", "order", "label"]
+  "required": ["type", "points", "id", "order", "label"]
 }

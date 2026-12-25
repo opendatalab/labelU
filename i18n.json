@@ -54,5 +54,13 @@
   "no": {
     "en": "No",
     "zh": "否"
+  },
+  "expandAll": {
+    "en": "Expand All",
+    "zh": "全部展开"
+  },
+  "collapseAll": {
+    "en": "Collapse All",
+    "zh": "全部收起"
   }
 }

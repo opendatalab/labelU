@@ -4,24 +4,24 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "唯一标识"
+      "description": "Unique identifier"
     },
     "x": {
       "type": "number",
-      "description": "x坐标"
+      "description": "X coordinate"
     },
     "y": {
       "type": "number",
-      "description": "y坐标"
+      "description": "Y coordinate"
     },
     "visible": {
       "type": "boolean",
-      "description": "是否可见",
+      "description": "Visibility",
       "default": true
     },
     "attributes": {
       "type": "object",
-      "description": "类别属性，键值对",
+      "description": "Category attributes, key-value pairs",
       "additionalProperties": {
         "anyOf": [
           {
@@ -38,13 +38,13 @@
     },
     "order": {
       "type": "integer",
-      "description": "标注顺序",
+      "description": "Annotation order",
       "minimum": 0
     },
     "label": {
       "type": "string",
-      "description": "标注类别"
+      "description": "Annotation category"
     }
   },
-  "required": ["x", "y", "width", "height", "id", "order", "label"]
+  "required": ["x", "y", "id", "order", "label"]
 }

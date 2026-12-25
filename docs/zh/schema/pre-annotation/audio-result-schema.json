@@ -1,10 +1,10 @@
 {
-  "$schema": "http://json-schema.org/draft-04/schema#",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
     "duration": {
-      "type": "integer",
-      "description": "音频时长"
+      "type": "number",
+      "description": "音频时长（秒）"
     },
     "annotations": {
       "type": "array",
@@ -16,32 +16,42 @@
             "properties": {
               "toolName": {
                 "type": "string",
-                "const": "audioSegmentTool"
+                "const": "audioSegmentTool",
+                "default": "audioSegmentTool"
               },
               "result": {
+                "description": "标注结果",
                 "type": "array",
                 "items": {
                   "$ref": "#/definitions/SegmentTool"
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
             "properties": {
               "toolName": {
                 "type": "string",
-                "const": "audioFrameTool"
+                "const": "audioFrameTool",
+                "default": "audioFrameTool"
               },
               "result": {
+                "description": "标注结果",
                 "type": "array",
                 "items": {
                   "$ref": "#/definitions/FrameTool"
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -64,7 +74,7 @@
                     "type": {
                       "type": "string",
                       "const": "text",
-                      "description": "文本类型: text（文本）"
+                      "description": "文本类型：text（文本）"
                     },
                     "value": {
                       "type": "object",
@@ -77,11 +87,18 @@
                       },
                       "description": "文本内容"
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           },
           {
             "type": "object",
@@ -103,10 +120,12 @@
                     },
                     "type": {
                       "type": "string",
-                      "const": "tag"
+                      "const": "tag",
+                      "description": "标签类型：tag（标签分类）"
                     },
                     "value": {
                       "type": "object",
+                      "description": "标签分类结果",
                       "additionalProperties": {
                         "anyOf": [
                           {
@@ -118,17 +137,27 @@
                         ]
                       }
                     }
-                  }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
                 }
               }
             },
-            "required": ["toolName", "result"]
+            "required": [
+              "toolName",
+              "result"
+            ]
           }
         ]
       }
     }
   },
-  "required": ["id", "result", "url", "folder", "fileName"],
+  "required": [
+    "duration",
+    "annotations"
+  ],
   "definitions": {
     "FrameTool": {
       "type": "object",
@@ -139,7 +168,7 @@
         },
         "time": {
           "type": "number",
-          "description": "时间点"
+          "description": "时间点（秒）"
         },
         "order": {
           "type": "integer",
@@ -168,7 +197,12 @@
           }
         }
       },
-      "required": ["time", "id", "order", "label"]
+      "required": [
+        "time",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "SegmentTool": {
       "type": "object",
@@ -179,11 +213,11 @@
         },
         "start": {
           "type": "number",
-          "description": "开始时间点"
+          "description": "开始时间点（秒）"
         },
         "end": {
           "type": "number",
-          "description": "结束时间点"
+          "description": "结束时间点（秒）"
         },
         "order": {
           "type": "integer",
@@ -212,7 +246,13 @@
           }
         }
       },
-      "required": ["start", "end", "id", "order", "label"]
+      "required": [
+        "start",
+        "end",
+        "id",
+        "order",
+        "label"
+      ]
     },
     "TextTool": {
       "type": "array",
@@ -226,7 +266,7 @@
           "type": {
             "type": "string",
             "const": "text",
-            "description": "文本类型: text（文本）"
+            "description": "文本类型：text（文本）"
           },
           "value": {
             "type": "object",
@@ -239,7 +279,11 @@
             },
             "description": "文本内容"
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "TagTool": {
@@ -253,10 +297,12 @@
           },
           "type": {
             "type": "string",
-            "const": "tag"
+            "const": "tag",
+            "description": "标签类型：tag（标签分类）"
           },
           "value": {
             "type": "object",
+            "description": "标签分类结果",
             "additionalProperties": {
               "anyOf": [
                 {
@@ -268,7 +314,11 @@
               ]
             }
           }
-        }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
       }
     },
     "Attribute": {
@@ -287,20 +337,6 @@
           }
         ]
       }
-    },
-    "Point": {
-      "type": "object",
-      "properties": {
-        "x": {
-          "type": "number",
-          "description": "x坐标"
-        },
-        "y": {
-          "type": "number",
-          "description": "y坐标"
-        }
-      },
-      "required": ["x", "y"]
     }
   }
 }

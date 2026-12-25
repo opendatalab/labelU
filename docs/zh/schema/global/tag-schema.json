@@ -10,20 +10,23 @@
     "type": {
       "type": "string",
       "const": "tag",
-      "default": "tag"
+      "default": "tag",
+      "description": "标签类型，固定为 tag"
     },
     "value": {
       "type": "object",
-      "description": "标签分类",
+      "description": "标签分类结果，键值对（值为选项数组）",
       "additionalProperties": {
         "anyOf": [
           {
-            "type": "string"
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         ]
       }
     }
-
   },
   "required": ["id", "type"]
 }
