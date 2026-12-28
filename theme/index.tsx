@@ -5,7 +5,6 @@ import {
   NotFoundLayout,
   setup,
 } from 'rspress/theme';
-import ImageLightbox from './components/ImageLightbox';
 import SeoHead from './components/SeoHead';
 
 export const Layout: React.FC<React.ComponentProps<typeof DefaultLayout>> = (props) => {
@@ -13,7 +12,6 @@ export const Layout: React.FC<React.ComponentProps<typeof DefaultLayout>> = (pro
     <>
       <DefaultLayout {...props} />
       <SeoHead />
-      <ImageLightbox />
     </>
   );
 };

@@ -157,17 +157,11 @@
   border-radius: 8px;
   border: 1px solid var(--rp-c-divider-light);
   transition: border-color 150ms ease, box-shadow 150ms ease;
-  cursor: zoom-in;
 }
 
 .rspress-doc img:hover {
   border-color: var(--rp-c-brand);
   box-shadow: 0 6px 20px -6px rgba(13, 83, 222, 0.16);
-}
-
-.rspress-doc a img,
-.rspress-doc img[data-no-lightbox] {
-  cursor: pointer;
 }
 
 /* Tables (Markdown & SchemaTable) */
