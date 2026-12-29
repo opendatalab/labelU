@@ -380,3 +380,63 @@ def test_tf_record_line_tool_populates_classes_text_and_label(tmp_path, monkeypa
         assert list(
             ex.features.feature["image/object/line/y"].float_list.value
         ) == pytest.approx([0.5, 0.5])
+
+
+def test_convert_to_coco_polygon_bbox_uses_top_left_origin(tmp_path):
+    corners = [(100, 200), (300, 200), (300, 260), (100, 260)]
+    triangle = [(10.5, 40.0), (50.5, 20.0), (30.0, 70.0)]
+    result = {
+        "width": 640,
+        "height": 480,
+        "rotate": 0,
+        "polygonTool": {
+            "toolName": "polygonTool",
+            "result": [
+                {
+                    "label": "car",
+                    "points": [{"x": x, "y": y} for x, y in corners],
+                },
+                {
+                    "label": "car",
+                    "points": [{"x": x, "y": y} for x, y in triangle],
+                },
+                {
+                    "label": "car",
+                    "points": [],
+                },
+            ],
+        },
+        "rectTool": {
+            "toolName": "rectTool",
+            "result": [
+                {"label": "car", "x": 100, "y": 200, "width": 200, "height": 60}
+            ],
+        },
+    }
+    sample = {
+        "id": 1,
+        "state": "DONE",
+        "file": {"filename": "a.jpg", "path": "a.jpg"},
+        "data": json.dumps({"result": json.dumps(result)}),
+    }
+
+    out_path = converter.convert(
+        config={"attributes": [{"key": "Car", "value": "car"}], "tools": []},
+        input_data=[sample],
+        out_data_dir=tmp_path,
+        out_data_file_name_prefix="1",
+        format="COCO",
+    )
+
+    coco = json.loads(Path(out_path).read_text(encoding="utf-8"))
+    annotations = coco["annotations"]
+    assert len(annotations) == 4
+    # Rectangular polygon and rect covering the same region must yield identical COCO bbox
+    assert annotations[0]["bbox"] == [100, 200, 200, 60]
+    assert annotations[3]["bbox"] == [100, 200, 200, 60]
+    assert annotations[0]["area"] == pytest.approx(12000.0)
+    # Non-rectangular polygon with floating-point coordinates
+    assert annotations[1]["bbox"] == pytest.approx([10.5, 20.0, 40.0, 50.0])
+    # Empty polygon points should not raise ValueError
+    assert annotations[2]["bbox"] == []
+    assert annotations[2]["area"] == 0.0
