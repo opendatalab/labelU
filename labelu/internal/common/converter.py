@@ -258,13 +258,16 @@ class Converter:
                             x_coordinates.append(point.get("x"))
                             y_coordinates.append(point.get("y"))
 
-                        bbox = [
-                            min(x_coordinates),
-                            max(y_coordinates),
-                            max(x_coordinates) - min(x_coordinates),
-                            max(y_coordinates) - min(y_coordinates),
-                        ]
-                        polygon_area = _polygonArea(x_coordinates, y_coordinates)
+                        if x_coordinates and y_coordinates:
+                            min_x = min(x_coordinates)
+                            min_y = min(y_coordinates)
+                            bbox = [
+                                min_x,
+                                min_y,
+                                max(x_coordinates) - min_x,
+                                max(y_coordinates) - min_y,
+                            ]
+                            polygon_area = _polygonArea(x_coordinates, y_coordinates)
                     elif tool.get("toolName") == "rectTool":
                         # rect
                         x = tool_result.get("x")
