@@ -2,15 +2,46 @@ from datetime import datetime
 from typing import Any, Dict, List, Union, Tuple
 
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from fastapi.encoders import jsonable_encoder
 
+from labelu.internal.domain.models.attachment import TaskAttachment
 from labelu.internal.domain.models.pre_annotation import TaskPreAnnotation
 
 
 def batch(db: Session, pre_annotations: List[TaskPreAnnotation]) -> List[TaskPreAnnotation]:
     db.bulk_save_objects(pre_annotations, return_defaults=True)
     return pre_annotations
+
+
+def pre_annotated_file_ids(
+    db: Session, task_id: int | None, file_ids: list[int]
+) -> set[int]:
+    """Check a page of attachments without loading the annotation payloads."""
+    names = db.query(TaskPreAnnotation.sample_name).filter(
+        TaskPreAnnotation.deleted_at.is_(None)
+    )
+    if task_id is not None:
+        names = names.filter(TaskPreAnnotation.task_id == task_id)
+
+    # Match list_by's full name, legacy nine-character prefix and empty
+    # filename behavior. Keep the subqueries independent of the outer row
+    # so SQLite can build the lookup once for a whole batch.
+    name = TaskAttachment.filename
+    result = set()
+    unique_ids = list(dict.fromkeys(file_ids))
+    for start in range(0, len(unique_ids), 500):
+        rows = db.query(TaskAttachment.id).filter(
+            TaskAttachment.id.in_(unique_ids[start : start + 500]),
+            name.isnot(None),
+            or_(
+                name.in_(names),
+                func.substr(name, 10).in_(names),
+                (name == "") & names.exists(),
+            ),
+        )
+        result.update(row.id for row in rows)
+    return result
 
 
 def list_by(

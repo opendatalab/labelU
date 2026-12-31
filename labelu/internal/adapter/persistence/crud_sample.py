@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Union
 
 
 from sqlalchemy import and_, case, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from fastapi.encoders import jsonable_encoder
 
 from labelu.internal.domain.models.sample import SampleState
@@ -105,7 +105,11 @@ def list_by(
         if after:
             query_filter.append(TaskSample.id > after)
 
-    query = db.query(TaskSample).filter(*query_filter)
+    query = db.query(TaskSample).options(
+        joinedload(TaskSample.file),
+        joinedload(TaskSample.owner),
+        selectinload(TaskSample.updaters),
+    ).filter(*query_filter)
 
     for _, order_target, direction in parsed_sorts:
         effective_asc = (direction == "asc") if not before else (direction == "desc")

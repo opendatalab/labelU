@@ -260,6 +260,10 @@ async def list_by(
 
     total = crud_sample.count(db=db, task_id=task_id)
 
+    annotated_file_ids = crud_pre_annotation.pre_annotated_file_ids(
+        db, task_id, [sample.file_id for sample in samples if sample.file_id is not None]
+    )
+
     # response
     return [
         SampleResponse(
@@ -268,7 +272,7 @@ async def list_by(
             state=sample.state,
             data=json.loads(sample.data),
             annotated_count=sample.annotated_count,
-            is_pre_annotated=is_sample_pre_annotated(db=db, task_id=task_id, sample_name=sample.file.filename if sample.file else None),
+            is_pre_annotated=sample.file_id in annotated_file_ids,
             file=build_attachment_response(sample.file),
             created_at=sample.created_at,
             created_by=UserResp(
