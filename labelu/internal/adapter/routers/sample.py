@@ -85,6 +85,11 @@ async def list_by(
     before: Union[int, None] = Query(default=None, gt=0),
     page: Union[int, None] = Query(default=None, ge=0),
     size: Union[int, None] = 100,
+    filename: str | None = Query(
+        default=None,
+        description="Match a literal substring of the sample filename. "
+        "An empty value returns all samples.",
+    ),
     sort: Union[str, None] = Query(
         default=None,
         pattern=r"^(annotated_count|state|inner_id|updated_at):(desc|asc)"
@@ -95,7 +100,7 @@ async def list_by(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Get a annotation result.
+    List samples and the total number of matches before pagination.
     """
 
     if len([i for i in (after, before, page) if i != None]) != 1:
@@ -113,6 +118,7 @@ async def list_by(
         page=page,
         size=size,
         sorting=sort,
+        filename=filename,
         current_user=current_user,
     )
 
