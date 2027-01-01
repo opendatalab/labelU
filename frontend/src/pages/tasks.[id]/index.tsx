@@ -69,6 +69,13 @@ const FilterDropdownWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
+
+  .ant-input-affix-wrapper > input.ant-input {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
 `;
 
 const FilterKeywordText = styled.span`
