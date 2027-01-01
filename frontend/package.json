@@ -86,7 +86,7 @@
     "@types/rx": "^4.1.2",
     "@types/styled-components": "^5.1.26",
     "@types/uuid": "^9.0.0",
-    "@vitejs/plugin-react": "^3.1.0",
+    "@vitejs/plugin-react": "^5.2.0",
     "analyze-wiz": "^1.2.0-beta.2",
     "cross-env": "^7.0.3",
     "json-schema-library": "^9.1.2",
