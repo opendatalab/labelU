@@ -2,9 +2,7 @@ import { resolve } from 'path';
 
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-// import { viteMockServe } from 'vite-plugin-mock';
 import svgr from 'vite-plugin-svgr';
-import tsMonoAlias from 'vite-plugin-ts-mono-alias';
 import { ViteEjsPlugin } from 'vite-plugin-ejs';
 
 const isOnline = !!process.env.VITE_IS_ONLINE;
@@ -26,7 +24,7 @@ export default defineConfig({
         target: 'ws://127.0.0.1:8002',
         ws: true,
         changeOrigin: true,
-      }
+      },
     },
   },
 
@@ -34,7 +32,7 @@ export default defineConfig({
     include: ['react/jsx-runtime'],
   },
 
-  plugins: [react(), svgr(), ViteEjsPlugin(), tsMonoAlias()],
+  plugins: [react(), svgr(), ViteEjsPlugin()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src/'),

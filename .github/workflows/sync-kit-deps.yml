@@ -1,0 +1,152 @@
+name: Sync @labelu/* SDK dependencies
+
+on:
+  repository_dispatch:
+    types: [kit-packages-released]
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Optional JSON array of [{"name":"@labelu/...","version":"..."}]; leave empty to check latest npm versions for all @labelu/* deps'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-kit-deps
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Update @labelu/* versions in frontend/package.json
+        id: update
+        env:
+          DISPATCH_PAYLOAD: ${{ toJSON(github.event.client_payload.publishedPackages) }}
+          MANUAL_PACKAGES: ${{ github.event.inputs.packages }}
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const { execFileSync } = require('child_process');
+
+          const pkgPath = path.resolve('frontend/package.json');
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          const deps = pkg.dependencies || {};
+
+          function parsePackages(raw) {
+            if (!raw || raw === 'null' || raw === '""') return [];
+            let parsed = JSON.parse(raw);
+            if (typeof parsed === 'string') {
+              parsed = parsed.trim() ? JSON.parse(parsed) : [];
+            }
+            return Array.isArray(parsed) ? parsed : [];
+          }
+
+          let candidates = [];
+          if (process.env.MANUAL_PACKAGES && process.env.MANUAL_PACKAGES.trim()) {
+            candidates = parsePackages(process.env.MANUAL_PACKAGES.trim());
+          } else {
+            candidates = parsePackages(process.env.DISPATCH_PAYLOAD);
+          }
+
+          if (candidates.length === 0) {
+            for (const name of Object.keys(deps)) {
+              if (!name.startsWith('@labelu/')) continue;
+              const latest = execFileSync('npm', ['view', name, 'version'], { encoding: 'utf8' }).trim();
+              if (latest) {
+                candidates.push({ name, version: latest });
+              }
+            }
+          }
+
+          const updates = [];
+          for (const item of candidates) {
+            if (!item || !item.name || !item.version) continue;
+            if (!Object.prototype.hasOwnProperty.call(deps, item.name)) continue;
+            const prev = deps[item.name];
+            if (prev === item.version) continue;
+
+            // Wait briefly for npm CDN propagation right after labelU-Kit publish
+            let available = false;
+            for (let attempt = 1; attempt <= 9; attempt++) {
+              try {
+                const seen = execFileSync('npm', ['view', `${item.name}@${item.version}`, 'version'], {
+                  encoding: 'utf8',
+                  stdio: ['ignore', 'pipe', 'pipe'],
+                }).trim();
+                if (seen === item.version) {
+                  available = true;
+                  break;
+                }
+              } catch (_) {}
+              if (attempt < 9) {
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10000);
+              }
+            }
+            if (!available) {
+              throw new Error(`Package ${item.name}@${item.version} not yet visible on npm registry`);
+            }
+
+            deps[item.name] = item.version;
+            updates.push(`- \`${item.name}\`: \`${prev}\` -> \`${item.version}\``);
+          }
+
+          const out = process.env.GITHUB_OUTPUT;
+          if (updates.length === 0) {
+            console.log('No @labelu/* dependency updates required.');
+            fs.appendFileSync(out, 'changed=false\n');
+            process.exit(0);
+          }
+
+          pkg.dependencies = deps;
+          fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+          console.log('Updated @labelu/* packages:\n' + updates.join('\n'));
+          fs.appendFileSync(out, 'changed=true\n');
+          fs.appendFileSync(out, `summary<<EOF\n${updates.join('\n')}\nEOF\n`);
+          EOF
+
+      - name: Update pnpm-lock.yaml and verify frontend build
+        if: steps.update.outputs.changed == 'true'
+        working-directory: frontend
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Open or update pull request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          commit-message: 'chore(frontend): sync @labelu/* SDK dependencies'
+          branch: chore/sync-labelu-kit-deps
+          delete-branch: true
+          title: 'chore(frontend): sync @labelu/* SDK dependencies'
+          body: |
+            Automated update triggered by `opendatalab/labelU-Kit` package release.
+
+            ### Updated packages
+            ${{ steps.update.outputs.summary }}
+
+            Verified `cd frontend && pnpm install --frozen-lockfile && pnpm build`.

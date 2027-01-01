@@ -6,6 +6,7 @@ let codeTemplate;
 const targetPath = path.join(__dirname, '../src/styles/global-variables.css');
 const tokenPath = path.join(__dirname, '../src/styles/theme.json');
 const { theme } = require('antd');
+const prettier = require('prettier');
 const { defaultAlgorithm, defaultSeed } = theme;
 
 const mapToken = defaultAlgorithm(defaultSeed);
@@ -45,7 +46,7 @@ try {
 
   codeTemplate = `
   /**
-   * 此文件由apps/frontend/scripts/generate_css_variables_from_antd_theme_token.js脚本生成
+   * 此文件由frontend/scripts/generate_css_variables_from_antd_theme_token.js脚本生成
    * 请勿直接修改此文件
    * */
     :root {
@@ -57,13 +58,13 @@ try {
 } catch (err) {
 } finally {
   if (codeTemplate) {
-    fs.writeFile(
+    fs.writeFileSync(
       targetPath,
-      codeTemplate,
+      prettier.format(codeTemplate, {
+        parser: 'css',
+      }),
       'utf-8',
-      () => {
-        console.log(`🎉 ${targetPath}已生成`);
-      },
     );
+    console.log(`🎉 ${targetPath}已生成`);
   }
 }

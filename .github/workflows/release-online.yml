@@ -1,0 +1,111 @@
+name: release-online
+
+on:
+  push:
+    branches:
+      - online
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/release-online.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag (default: frontend-online-YYYYMMDD-<run_number>)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: labelu-release-online
+  cancel-in-progress: false
+
+jobs:
+  release-online:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate required online release secrets
+        env:
+          VITE_SSO_CLIENT_ID: ${{ secrets.VITE_SSO_CLIENT_ID }}
+          VITE_SSO_ORIGIN: ${{ secrets.VITE_SSO_ORIGIN }}
+          GL_TRIGGER_TOKEN: ${{ secrets.GL_TRIGGER_TOKEN }}
+          GI_LABELU_PROJECT_ID: ${{ secrets.GI_LABELU_PROJECT_ID }}
+        run: |
+          missing=""
+          for name in VITE_SSO_CLIENT_ID VITE_SSO_ORIGIN GL_TRIGGER_TOKEN GI_LABELU_PROJECT_ID; do
+            if [ -z "${!name}" ]; then
+              missing="${missing} ${name}"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ERROR: Missing required repository secrets for release-online:${missing}" >&2
+            echo "Configure these 4 secrets in opendatalab/labelU Settings -> Secrets and variables -> Actions." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Determine release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="frontend-online-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG}"
+
+      - name: Install and build online frontend
+        working-directory: frontend
+        env:
+          VITE_IS_ONLINE: 'true'
+          VITE_SSO_CLIENT_ID: ${{ secrets.VITE_SSO_CLIENT_ID }}
+          VITE_SSO_ORIGIN: ${{ secrets.VITE_SSO_ORIGIN }}
+          FRONTEND_VERSION: ${{ steps.meta.outputs.tag }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node ./scripts/inject_frontend_info.js "${FRONTEND_VERSION}"
+          zip -r frontend.zip ./dist
+
+      - name: Create GitHub Release with frontend.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release create "${RELEASE_TAG}" frontend/frontend.zip \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "${RELEASE_TAG}" \
+            --prerelease \
+            --generate-notes
+
+      - name: Trigger GitLab self-host deployment
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          GL_TRIGGER_TOKEN: ${{ secrets.GL_TRIGGER_TOKEN }}
+          GI_LABELU_PROJECT_ID: ${{ secrets.GI_LABELU_PROJECT_ID }}
+        run: |
+          FRONTEND_URL="https://github.com/opendatalab/labelU/releases/download/${RELEASE_TAG}/frontend.zip"
+          echo "Triggering gitlab.shlab.tech self-host pipeline with frontend_url=${FRONTEND_URL}"
+          curl -fsSL -X POST \
+            --data-urlencode "token=${GL_TRIGGER_TOKEN}" \
+            --data-urlencode "ref=self-host" \
+            --data-urlencode "variables[frontend_url]=${FRONTEND_URL}" \
+            "https://gitlab.shlab.tech/api/v4/projects/${GI_LABELU_PROJECT_ID}/trigger/pipeline"
