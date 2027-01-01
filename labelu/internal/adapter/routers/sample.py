@@ -87,6 +87,7 @@ async def list_by(
     size: Union[int, None] = 100,
     filename: str | None = Query(
         default=None,
+        max_length=255,
         description="Match a literal substring of the sample filename. "
         "An empty value returns all samples.",
     ),

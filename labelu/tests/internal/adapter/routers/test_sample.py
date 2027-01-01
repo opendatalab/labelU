@@ -223,6 +223,14 @@ class TestClassTaskSampleRouter:
         assert search(page=0, filename="a.WAV")[1] == 2
         assert search(page=0, filename="missing") == ([], 0)
         assert search(page=0, filename="")[1] == 3
+        assert search(page=0, filename="a" * 255) == ([], 0)
+
+        too_long = client.get(
+            f"{settings.API_V1_STR}/tasks/{task.id}/samples",
+            headers=testuser_token_headers,
+            params={"page": 0, "filename": "a" * 256},
+        )
+        assert too_long.status_code == 422
 
     def test_sample_list_by_before(
         self, client: TestClient, testuser_token_headers: dict, db: Session
