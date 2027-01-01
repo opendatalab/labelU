@@ -2,11 +2,13 @@ from datetime import datetime
 from typing import Any, Dict, List, Union, Tuple
 
 from sqlalchemy.orm import Session
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from fastapi.encoders import jsonable_encoder
 
-from labelu.internal.domain.models.attachment import TaskAttachment
 from labelu.internal.domain.models.pre_annotation import TaskPreAnnotation
+
+
+_SQL_IN_CHUNK_SIZE = 500
 
 
 def batch(db: Session, pre_annotations: List[TaskPreAnnotation]) -> List[TaskPreAnnotation]:
@@ -14,34 +16,61 @@ def batch(db: Session, pre_annotations: List[TaskPreAnnotation]) -> List[TaskPre
     return pre_annotations
 
 
-def pre_annotated_file_ids(
-    db: Session, task_id: int | None, file_ids: list[int]
-) -> set[int]:
-    """Check a page of attachments without loading the annotation payloads."""
-    names = db.query(TaskPreAnnotation.sample_name).filter(
-        TaskPreAnnotation.deleted_at.is_(None)
-    )
+def pre_annotated_sample_names(
+    db: Session, task_id: int | None, sample_names: list[str]
+) -> set[str]:
+    """Return the subset of sample_names that match a non-deleted pre-annotation."""
+    unique_names = list(dict.fromkeys(sample_names))
+    if not unique_names:
+        return set()
+
+    base_filter = [TaskPreAnnotation.deleted_at.is_(None)]
     if task_id is not None:
-        names = names.filter(TaskPreAnnotation.task_id == task_id)
+        base_filter.append(TaskPreAnnotation.task_id == task_id)
 
     # Match list_by's full name, legacy nine-character prefix and empty
-    # filename behavior. Keep the subqueries independent of the outer row
-    # so SQLite can build the lookup once for a whole batch.
-    name = TaskAttachment.filename
-    result = set()
-    unique_ids = list(dict.fromkeys(file_ids))
-    for start in range(0, len(unique_ids), 500):
-        rows = db.query(TaskAttachment.id).filter(
-            TaskAttachment.id.in_(unique_ids[start : start + 500]),
-            name.isnot(None),
-            or_(
-                name.in_(names),
-                func.substr(name, 10).in_(names),
-                (name == "") & names.exists(),
-            ),
+    # filename behavior using indexed IN lookups on TaskPreAnnotation.sample_name.
+    matched_names: set[str] = set()
+    has_empty_name = False
+    candidates: list[str] = []
+    seen_candidates: set[str] = set()
+    for name in unique_names:
+        if name == "":
+            has_empty_name = True
+            continue
+        for candidate in (name, name[9:]):
+            if candidate not in seen_candidates:
+                seen_candidates.add(candidate)
+                candidates.append(candidate)
+
+    matched_candidates: set[str] = set()
+    for start in range(0, len(candidates), _SQL_IN_CHUNK_SIZE):
+        chunk = candidates[start : start + _SQL_IN_CHUNK_SIZE]
+        rows = (
+            db.query(TaskPreAnnotation.sample_name)
+            .filter(*base_filter, TaskPreAnnotation.sample_name.in_(chunk))
+            .distinct()
+            .all()
         )
-        result.update(row.id for row in rows)
-    return result
+        matched_candidates.update(row.sample_name for row in rows)
+
+    for name in unique_names:
+        if name != "" and (name in matched_candidates or name[9:] in matched_candidates):
+            matched_names.add(name)
+
+    if has_empty_name:
+        has_any = (
+            bool(matched_candidates)
+            or db.query(TaskPreAnnotation.id)
+            .filter(*base_filter)
+            .limit(1)
+            .first()
+            is not None
+        )
+        if has_any:
+            matched_names.add("")
+
+    return matched_names
 
 
 def list_by(
