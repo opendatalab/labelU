@@ -135,8 +135,12 @@ cp .env.example .env
 #   MEDIA_HOST           - 媒体服务器地址（默认：http://localhost:8000）
 #   DATABASE_URL         - 数据库连接地址（默认：sqlite:///data/labelu.sqlite）
 
-# 从 LabelU-kit 下载前端资源
-sh ./scripts/resolve_frontend.sh true
+# 构建前端并复制静态资源到后端目录
+cd frontend
+pnpm install --frozen-lockfile
+pnpm build
+cp -R dist/* ../labelu/internal/statics/
+cd ..
 
 # 启动labelu, 默认访问地址: http://localhost:8000
 uv run uvicorn labelu.main:app --reload

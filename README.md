@@ -133,8 +133,12 @@ cp .env.example .env
 #   MEDIA_HOST           - Media server URL (default: http://localhost:8000)
 #   DATABASE_URL         - Database connection URL (default: sqlite:///data/labelu.sqlite)
 
-# Download the frontend statics from labelu-kit repo
-sh ./scripts/resolve_frontend.sh true
+# Build the frontend and copy static assets into the backend
+cd frontend
+pnpm install --frozen-lockfile
+pnpm build
+cp -R dist/* ../labelu/internal/statics/
+cd ..
 
 # Start labelu, server: http://localhost:8000
 uv run uvicorn labelu.main:app --reload

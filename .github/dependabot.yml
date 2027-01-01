@@ -1,0 +1,11 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    groups:
+      labelu-kit:
+        patterns:
+          - "@labelu/*"
+    open-pull-requests-limit: 5
