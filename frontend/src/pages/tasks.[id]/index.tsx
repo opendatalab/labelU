@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useRevalidator, useRouteLoaderData, useSearchParams } from 'react-router-dom';
 import type { ColumnsType, TableProps } from 'antd/es/table';
-import { Table, Pagination, Button, Popconfirm, Tag, Tooltip, Avatar, Popover, Progress, message } from 'antd';
+import { Table, Pagination, Button, Popconfirm, Tag, Tooltip, Avatar, Popover, Progress, Input, message } from 'antd';
 import { VideoCard, FlexLayout } from '@labelu/components-react';
 import _ from 'lodash-es';
 import formatter from '@labelu/formatter';
@@ -59,6 +59,30 @@ const Samples = () => {
     Object.keys(task?.config).length > 0;
   const [enterRowId, setEnterRowId] = useState<any>(undefined);
   const [selectedSampleIds, setSelectedSampleIds] = useState<any>([]);
+  const urlFilename = searchParams.get('filename') ?? '';
+  const [filenameInput, setFilenameInput] = useState(urlFilename);
+
+  useEffect(() => {
+    setFilenameInput(urlFilename);
+  }, [urlFilename]);
+
+  const handleFilenameSearch = useCallback(
+    (value: string) => {
+      const trimmed = value.trim();
+      setFilenameInput(trimmed);
+
+      const nextParams = new URLSearchParams(searchParams);
+      if (trimmed) {
+        nextParams.set('filename', trimmed);
+      } else {
+        nextParams.delete('filename');
+      }
+      nextParams.set('page', '1');
+      setSelectedSampleIds([]);
+      setSearchParams(nextParams);
+    },
+    [searchParams, setSearchParams],
+  );
 
   // Batch auto-label state
   const [batchProgress, setBatchProgress] = useState<{
@@ -405,6 +429,7 @@ const Samples = () => {
 
   const rowSelection: TableProps<SampleResponse>['rowSelection'] = {
     columnWidth: 58,
+    selectedRowKeys: selectedSampleIds,
     onChange: (selectedKeys) => {
       setSelectedSampleIds(selectedKeys);
     },
@@ -493,6 +518,17 @@ const Samples = () => {
 
       <FlexLayout.Content scroll>
         <FlexLayout justify="space-between" flex="column" gap="1rem" padding="0 1.5rem 1.5rem">
+          <FlexLayout justify="flex-end">
+            <Input.Search
+              value={filenameInput}
+              onChange={(e) => setFilenameInput(e.target.value)}
+              onSearch={handleFilenameSearch}
+              placeholder={t('searchFilenamePlaceholder') ?? undefined}
+              allowClear
+              maxLength={255}
+              style={{ width: 280 }}
+            />
+          </FlexLayout>
           <Table
             columns={columns}
             dataSource={data}

@@ -57,6 +57,15 @@ export async function taskLoader({ params, request }: LoaderFunctionArgs) {
     ...Object.fromEntries(searchParams.entries()),
   } as ListByApiV1TasksTaskIdSamplesGetParams;
 
+  if (typeof queryParams.filename === 'string') {
+    const trimmedFilename = queryParams.filename.trim();
+    if (trimmedFilename) {
+      queryParams.filename = trimmedFilename;
+    } else {
+      delete queryParams.filename;
+    }
+  }
+
   // task page
   if (params.taskId && !params.sampleId && !queryParams.size) {
     queryParams.size = 10;
@@ -71,12 +80,13 @@ export async function taskLoader({ params, request }: LoaderFunctionArgs) {
 
   if (searchParams.get('isNew') !== 'true') {
     const preAnnotationQueryKey = preAnnotationKey.list({ task_id: +params.taskId });
-
-    delete queryParams.sort;
+    const preAnnotationParams = { ...queryParams };
+    delete preAnnotationParams.sort;
+    delete preAnnotationParams.filename;
 
     result.preAnnotations = await queryClient.fetchQuery({
       queryKey: preAnnotationQueryKey,
-      queryFn: () => getPreAnnotationFiles(queryParams),
+      queryFn: () => getPreAnnotationFiles(preAnnotationParams),
     });
   }
 
