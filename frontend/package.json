@@ -74,7 +74,7 @@
     "@testing-library/react": "^11.1.0",
     "@testing-library/user-event": "^12.1.10",
     "@types/http-proxy-middleware": "^0.19.3",
-    "@types/jest": "^26.0.15",
+    "@types/jest": "^30.0.0",
     "@types/lodash": "^4.14.191",
     "@types/lodash-es": "^4.17.6",
     "@types/mockjs": "^1.0.2",
