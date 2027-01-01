@@ -1,0 +1,341 @@
+name: PR Preview (Render)
+
+on:
+  pull_request_target:
+    types: [labeled, synchronize, reopened, closed, unlabeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull Request number to preview or destroy'
+        required: true
+        type: number
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'deploy'
+        type: choice
+        options:
+          - deploy
+          - destroy
+      frontend_version:
+        description: 'Optional labelU-Kit release tag (e.g. v5.13.0 or latest). Leave empty to use PR .VERSION.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+concurrency:
+  group: labelu-pr-preview-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  # Security guard: if an external fork PR receives new commits after a maintainer
+  # previously applied the `preview` label, strip the label so untrusted code is
+  # never built or deployed automatically without re-review.
+  revoke-fork-label-on-push:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'preview')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove preview label until maintainer re-reviews new fork commits
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            try {
+              await github.rest.issues.removeLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                name: 'preview',
+              });
+            } catch (err) {
+              if (err.status !== 404) throw err;
+            }
+            const marker = '<!-- labelu-render-pr-preview -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            const note = `${marker}\n### ⏸️ PR Preview Paused Pending Re-review\n\nNew commits were pushed from a fork PR. For security, the \`preview\` label was removed — a maintainer can re-apply the \`preview\` label after reviewing the updated diff to redeploy.`;
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: note,
+              });
+            }
+
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy') ||
+      (github.event_name == 'pull_request_target' &&
+        (
+          (github.event.action == 'labeled' && github.event.label.name == 'preview') ||
+          (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview') && github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'preview') && github.event.pull_request.head.repo.full_name == github.repository)
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve PR metadata
+        id: pr
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.eventName === 'workflow_dispatch'
+              ? Number(context.payload.inputs.pr_number)
+              : context.payload.pull_request.number;
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+
+            if (pr.state !== 'open') {
+              core.setFailed(`PR #${prNumber} is not open (state=${pr.state}).`);
+              return;
+            }
+
+            const body = pr.body || '';
+            const explicitVer = (context.eventName === 'workflow_dispatch' && context.payload.inputs.frontend_version)
+              ? context.payload.inputs.frontend_version.trim()
+              : '';
+            const bodyVerMatch = body.match(/^\s*Frontend-Version\s*:\s*([A-Za-z0-9._-]+)\s*$/im);
+            const frontendVersion = explicitVer || (bodyVerMatch ? bodyVerMatch[1] : '');
+
+            core.setOutput('number', String(prNumber));
+            core.setOutput('head_sha', pr.head.sha);
+            core.setOutput('short_sha', pr.head.sha.slice(0, 7));
+            core.setOutput('owner_lower', context.repo.owner.toLowerCase());
+            core.setOutput('frontend_version', frontendVersion);
+
+      - name: Checkout trusted base branch (helpers & Dockerfile)
+        uses: actions/checkout@v4
+        with:
+          path: trusted
+
+      - name: Checkout PR head commit (application source)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ steps.pr.outputs.number }}/head
+          path: pr-src
+
+      - name: Download frontend static bundle
+        id: frontend
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FRONTEND_VERSION: ${{ steps.pr.outputs.frontend_version }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p pr-src/preview_frontend
+
+          URL=""
+          SOURCE_LABEL=""
+          if [ "$FRONTEND_VERSION" = "latest" ]; then
+            LATEST_TAG=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/opendatalab/labelU-Kit/releases?per_page=20" \
+              | python3 -c 'import json,sys; rels=json.load(sys.stdin); print(next((r["tag_name"] for r in rels if any(a["name"]=="frontend.zip" for a in r.get("assets",[]))), ""))')
+            if [ -z "$LATEST_TAG" ]; then
+              echo "ERROR: Could not find latest labelU-Kit release with frontend.zip" >&2
+              exit 1
+            fi
+            URL="https://github.com/opendatalab/labelU-Kit/releases/download/${LATEST_TAG}/frontend.zip"
+            SOURCE_LABEL="${LATEST_TAG}"
+          elif [ -n "$FRONTEND_VERSION" ]; then
+            URL="https://github.com/opendatalab/labelU-Kit/releases/download/${FRONTEND_VERSION}/frontend.zip"
+            SOURCE_LABEL="${FRONTEND_VERSION}"
+          else
+            URL=$(grep "^release_assets_url:" pr-src/.VERSION | awk '{print $2}' | tr -d '\r')
+            SOURCE_LABEL=$(grep "^release_version:" pr-src/.VERSION | awk '{print $2}' | tr -d '\r')
+          fi
+
+          echo "Downloading frontend bundle (${SOURCE_LABEL}) from ${URL}"
+          curl -fsSL "$URL" -o /tmp/frontend.zip
+          rm -rf /tmp/frontend_unpacked
+          unzip -oq /tmp/frontend.zip -d /tmp/frontend_unpacked
+          if [ -d /tmp/frontend_unpacked/dist ]; then
+            cp -R /tmp/frontend_unpacked/dist/. pr-src/preview_frontend/
+          else
+            cp -R /tmp/frontend_unpacked/. pr-src/preview_frontend/
+          fi
+
+          # Inject backend_version.js metadata for the preview UI
+          python3 - << 'PYEOF'
+          import datetime, json, os
+          info = {
+              "version": f"pr-{os.environ['PR_NUMBER']}-{os.environ['HEAD_SHA'][:7]}",
+              "name": "LabelU Preview",
+              "build_time": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+              "commit": os.environ["HEAD_SHA"],
+          }
+          js = "(function () {\n  window.__backend = " + json.dumps(info, indent=2) + ";\n})();\n"
+          with open("pr-src/preview_frontend/backend_version.js", "w", encoding="utf-8") as fh:
+              fh.write(js)
+          PYEOF
+
+          # Copy trusted preview helpers into Docker build context
+          mkdir -p pr-src/preview_helpers
+          cp trusted/scripts/seed_preview.py pr-src/preview_helpers/seed_preview.py
+          cp trusted/docker/preview-entrypoint.sh pr-src/preview_helpers/preview-entrypoint.sh
+
+          echo "source_label=${SOURCE_LABEL}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push preview image to GHCR
+        id: docker
+        uses: docker/build-push-action@v6
+        with:
+          context: pr-src
+          file: trusted/docker/Dockerfile.preview
+          push: true
+          tags: |
+            ghcr.io/${{ steps.pr.outputs.owner_lower }}/labelu-preview:pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.short_sha }}
+            ghcr.io/${{ steps.pr.outputs.owner_lower }}/labelu-preview:pr-${{ steps.pr.outputs.number }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy preview to Render (free tier)
+        id: render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
+          RENDER_REGION: ${{ vars.RENDER_REGION || 'singapore' }}
+          RENDER_REGISTRY_CREDENTIAL_ID: ${{ secrets.RENDER_REGISTRY_CREDENTIAL_ID }}
+          OWNER_LOWER: ${{ github.repository_owner }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+          FRONTEND_SOURCE: ${{ steps.frontend.outputs.source_label }}
+        run: |
+          OWNER_LC=$(echo "$OWNER_LOWER" | tr '[:upper:]' '[:lower:]')
+          IMAGE_REF="ghcr.io/${OWNER_LC}/labelu-preview:pr-${PR_NUMBER}-${SHORT_SHA}"
+          python3 trusted/scripts/render_preview.py deploy \
+            --pr "$PR_NUMBER" \
+            --image "$IMAGE_REF" \
+            --region "$RENDER_REGION" \
+            --frontend-source "$FRONTEND_SOURCE" \
+            --wait-seconds 420
+
+      - name: Comment preview URL on PR
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+          PREVIEW_URL: ${{ steps.render.outputs.preview_url }}
+          FRONTEND_SOURCE: ${{ steps.frontend.outputs.source_label }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = Number(process.env.PR_NUMBER);
+            const shortSha = process.env.SHORT_SHA;
+            const previewUrl = process.env.PREVIEW_URL;
+            const frontendSource = process.env.FRONTEND_SOURCE;
+            const marker = '<!-- labelu-render-pr-preview -->';
+
+            const body = [
+              marker,
+              '### 🚀 LabelU PR Preview Ready (Render Free)',
+              '',
+              '| Item | Value |',
+              '| --- | --- |',
+              `| **Preview URL** | ${previewUrl} |`,
+              `| **API Docs (Swagger)** | ${previewUrl}/docs |`,
+              `| **Demo Account** | \`demo@example.com\` / \`Demo123456\` |`,
+              `| **Pre-seeded Tasks** | \`[Preview] Image Annotation Demo\` (4 samples), \`[Preview] Audio Annotation Demo\` (4 samples) |`,
+              `| **Backend Commit** | \`${shortSha}\` |`,
+              `| **Frontend Bundle** | \`${frontendSource}\` *(override with \`Frontend-Version: v5.13.0\` or \`latest\` in PR body)* |`,
+              '',
+              '> **Note:** Hosted on Render Free tier — the container sleeps after 15 minutes of inactivity and takes ~40–60s to wake up on first visit. Ephemeral SQLite data resets cleanly on restart. Removing the `preview` label or closing this PR destroys the preview service automatically.',
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body,
+              });
+            }
+
+  cleanup:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy') ||
+      (github.event_name == 'pull_request_target' &&
+        (
+          github.event.action == 'closed' ||
+          (github.event.action == 'unlabeled' && github.event.label.name == 'preview')
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base branch
+        uses: actions/checkout@v4
+
+      - name: Destroy Render preview service
+        id: destroy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          python3 scripts/render_preview.py destroy --pr "$PR_NUMBER"
+
+      - name: Update preview comment on PR
+        if: steps.destroy.outputs.destroyed == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = Number(process.env.PR_NUMBER);
+            const marker = '<!-- labelu-render-pr-preview -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: `${marker}\n### 🧹 LabelU PR Preview Destroyed\n\nThe temporary Render preview service for PR #${prNumber} has been deleted.`,
+              });
+            }

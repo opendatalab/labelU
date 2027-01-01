@@ -1,0 +1,35 @@
+FROM python:3.11-slim
+
+LABEL org.opencontainers.image.source="https://github.com/opendatalab/labelU"
+LABEL org.opencontainers.image.description="Ephemeral PR preview image for LabelU"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1
+
+COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /usr/local/bin/uv
+
+WORKDIR /app
+
+# Install Python runtime dependencies first for layer caching
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Copy application source, pre-downloaded frontend static bundle, and preview helpers
+COPY labelu ./labelu
+COPY preview_frontend ./labelu/internal/statics
+COPY preview_helpers/seed_preview.py ./scripts/seed_preview.py
+COPY preview_helpers/preview-entrypoint.sh ./docker/preview-entrypoint.sh
+
+RUN uv sync --frozen --no-dev \
+    && chmod +x /app/docker/preview-entrypoint.sh \
+    && useradd --create-home --uid 1000 labelu \
+    && mkdir -p /tmp/labelu-preview-data \
+    && chown -R labelu:labelu /app /tmp/labelu-preview-data
+
+USER labelu
+
+EXPOSE 8000
+
+ENTRYPOINT ["/app/docker/preview-entrypoint.sh"]
