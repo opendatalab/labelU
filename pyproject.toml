@@ -54,6 +54,11 @@ test = [
     "requests>=2.28.1",
 ]
 
+[tool.hatch.build]
+artifacts = [
+    "labelu/internal/statics/**",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["labelu"]
 
