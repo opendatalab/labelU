@@ -46,7 +46,7 @@ try {
 
   codeTemplate = `
   /**
-   * 此文件由apps/frontend/scripts/generate_css_variables_from_antd_theme_token.js脚本生成
+   * 此文件由frontend/scripts/generate_css_variables_from_antd_theme_token.js脚本生成
    * 请勿直接修改此文件
    * */
     :root {
@@ -58,15 +58,13 @@ try {
 } catch (err) {
 } finally {
   if (codeTemplate) {
-    fs.writeFile(
+    fs.writeFileSync(
       targetPath,
       prettier.format(codeTemplate, {
         parser: 'css',
       }),
       'utf-8',
-      () => {
-        console.log(`🎉 ${targetPath}已生成`);
-      },
     );
+    console.log(`🎉 ${targetPath}已生成`);
   }
 }

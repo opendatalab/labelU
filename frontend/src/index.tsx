@@ -4,6 +4,7 @@ import '@labelu/video-annotator-react/dist/style.css';
 import '@labelu/audio-annotator-react/dist/style.css';
 
 import './polyfills';
+import './locales';
 import App from './App';
 import './initialize';
 import './styles/index.css';
