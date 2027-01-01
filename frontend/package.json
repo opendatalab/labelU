@@ -90,7 +90,7 @@
     "analyze-wiz": "^1.2.0-beta.2",
     "cross-env": "^7.0.3",
     "json-schema-library": "^9.1.2",
-    "prettier": "^2.0.1",
+    "prettier": "^3.10.3",
     "sass": "^1.56.1",
     "typescript": "4.8.4",
     "vite": "^4.1.1",
