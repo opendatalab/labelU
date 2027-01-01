@@ -149,6 +149,26 @@ class RenderClient:
     def delete_service(self, service_id: str) -> None:
         self.request("DELETE", f"/services/{service_id}")
 
+    def list_services_by_prefix(self, prefix: str) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(10):
+            params: dict[str, Any] = {"limit": 100}
+            if cursor:
+                params["cursor"] = cursor
+            query = urllib.parse.urlencode(params)
+            _, items = self.request("GET", f"/services?{query}")
+            if not isinstance(items, list) or not items:
+                break
+            for entry in items:
+                svc = entry.get("service", entry) if isinstance(entry, dict) else None
+                if isinstance(svc, dict) and str(svc.get("name", "")).startswith(f"{prefix}-"):
+                    results.append(svc)
+            cursor = items[-1].get("cursor") if isinstance(items[-1], dict) else None
+            if len(items) < 100 or not cursor:
+                break
+        return results
+
 
 def check_ghcr_public(image_ref: str) -> tuple[bool, str]:
     """Verify anonymous pull access for ghcr.io images so Render Free can pull without creds."""
@@ -298,6 +318,52 @@ def cmd_destroy(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reap(args: argparse.Namespace) -> int:
+    """Delete any Render preview services whose corresponding GitHub PR is closed."""
+    api_key = os.environ.get("RENDER_API_KEY", "").strip()
+    if not api_key:
+        print("ERROR: RENDER_API_KEY environment variable is required.", file=sys.stderr)
+        return 1
+
+    gh_token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
+    gh_headers = {"Accept": "application/vnd.github+json", "User-Agent": "labelu-pr-preview/1.0"}
+    if gh_token:
+        gh_headers["Authorization"] = f"Bearer {gh_token}"
+
+    client = RenderClient(api_key)
+    services = client.list_services_by_prefix(args.prefix)
+    print(f"Found {len(services)} Render preview service(s) with prefix '{args.prefix}-'", flush=True)
+
+    reaped = 0
+    for svc in services:
+        name = str(svc.get("name", ""))
+        suffix = name[len(args.prefix) + 1 :]
+        if not suffix.isdigit():
+            continue
+        pr_num = int(suffix)
+        pr_url = f"https://api.github.com/repos/{args.repo}/pulls/{pr_num}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(pr_url, headers=gh_headers), timeout=20) as resp:
+                pr_data = json.loads(resp.read().decode("utf-8"))
+            state = pr_data.get("state")
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                state = "closed"
+            else:
+                print(f"Skipping {name}: GitHub API HTTP {err.code}", flush=True)
+                continue
+
+        if state != "open":
+            print(f"Reaping {name} (service_id={svc['id']}, PR #{pr_num} state={state})...", flush=True)
+            client.delete_service(svc["id"])
+            reaped += 1
+        else:
+            print(f"Keeping {name} (PR #{pr_num} is still open).", flush=True)
+
+    print(f"Reaped {reaped} closed PR preview service(s).", flush=True)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Manage LabelU PR preview services on Render")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -315,6 +381,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_del.add_argument("--pr", type=int, required=True, help="Pull request number")
     p_del.add_argument("--prefix", default="labelu-pr", help="Render service name prefix")
     p_del.set_defaults(func=cmd_destroy)
+
+    p_reap = sub.add_parser("reap", help="Delete preview services whose GitHub PRs are closed")
+    p_reap.add_argument("--repo", default="opendatalab/labelU", help="GitHub repository (owner/repo)")
+    p_reap.add_argument("--prefix", default="labelu-pr", help="Render service name prefix")
+    p_reap.set_defaults(func=cmd_reap)
 
     return parser
 
