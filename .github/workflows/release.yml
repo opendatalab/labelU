@@ -14,11 +14,17 @@ on:
       - 'main'
       - 'alpha'
 
+concurrency:
+  group: labelu-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
       NEXT_VERSION: ${{ steps.dry-run.outputs.NEXT_VERSION }}
     steps:
@@ -115,7 +121,7 @@ jobs:
         run: uv sync --frozen --group test
 
       - name: Run tests
-        run: uv run --group test pytest --cov=./ --cov-report=xml
+        run: uv run --frozen --group test pytest --cov=./ --cov-report=xml
 
       - name: Upload coverage to Codecov
         continue-on-error: true
