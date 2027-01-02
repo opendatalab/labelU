@@ -15,7 +15,11 @@ from labelu.internal.domain.models.user import User
 from labelu.internal.dependencies.user import get_current_user
 from labelu.internal.application.service import sample as service
 from labelu.internal.application.service import auto_label as auto_label_service
-from labelu.internal.application.command.auto_label import AutoLabelCommand, BatchAutoLabelCommand
+from labelu.internal.application.command.auto_label import (
+    AutoLabelCommand,
+    BatchAutoLabelCommand,
+    InteractiveAutoLabelCommand,
+)
 from labelu.internal.application.command.sample import ExportType
 from labelu.internal.application.command.sample import PatchSampleCommand
 from labelu.internal.application.command.sample import CreateSampleCommand
@@ -28,7 +32,11 @@ from labelu.internal.application.response.base import CommonDataResp
 from labelu.internal.application.response.base import OkRespWithMeta
 from labelu.internal.application.response.sample import SampleResponse
 from labelu.internal.application.response.sample import CreateSampleResponse
-from labelu.internal.application.response.auto_label import AutoLabelResponse, AutoLabelJobResponse
+from labelu.internal.application.response.auto_label import (
+    AutoLabelJobResponse,
+    AutoLabelResponse,
+    InteractiveAutoLabelResponse,
+)
 from labelu.internal.application.response.export import ExportJobResponse
 from labelu.internal.adapter.persistence import crud_export_job
 from labelu.internal.adapter.persistence import crud_task
@@ -214,6 +222,29 @@ async def auto_label(
 
 
 @router.post(
+    "/{task_id}/samples/{sample_id}/auto_label/interactive",
+    response_model=OkResp[InteractiveAutoLabelResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def interactive_auto_label(
+    task_id: int,
+    sample_id: int,
+    cmd: InteractiveAutoLabelCommand,
+    authorization: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(db_module.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = await auto_label_service.predict_interactive(
+        db=db,
+        task_id=task_id,
+        sample_id=sample_id,
+        cmd=cmd,
+        current_user=current_user,
+    )
+    return OkResp[InteractiveAutoLabelResponse](data=data)
+
+
+@router.post(
     "/{task_id}/auto_label_job",
     response_model=OkResp[AutoLabelJobResponse],
     status_code=status.HTTP_200_OK,
@@ -264,6 +295,42 @@ async def get_auto_label_job_status(
     current_user: User = Depends(get_current_user),
 ):
     data = auto_label_service.get_batch_job(
+        db=db, task_id=task_id, job_id=job_id, current_user=current_user
+    )
+    return OkResp[AutoLabelJobResponse](data=data)
+
+
+@router.post(
+    "/{task_id}/auto_label_job/{job_id}/cancel",
+    response_model=OkResp[AutoLabelJobResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def cancel_auto_label_job(
+    task_id: int,
+    job_id: int,
+    authorization: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(db_module.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = auto_label_service.cancel_batch_job(
+        db=db, task_id=task_id, job_id=job_id, current_user=current_user
+    )
+    return OkResp[AutoLabelJobResponse](data=data)
+
+
+@router.post(
+    "/{task_id}/auto_label_job/{job_id}/retry",
+    response_model=OkResp[AutoLabelJobResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def retry_auto_label_job(
+    task_id: int,
+    job_id: int,
+    authorization: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(db_module.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = await auto_label_service.retry_batch_job(
         db=db, task_id=task_id, job_id=job_id, current_user=current_user
     )
     return OkResp[AutoLabelJobResponse](data=data)

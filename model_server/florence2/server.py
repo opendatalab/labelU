@@ -5,8 +5,8 @@ Lightweight reference implementation using Microsoft Florence-2 for
 open-vocabulary image detection and segmentation.
 
 Implements the LabelU auto-label model API protocol:
-  POST /  →  { request_id, image_url, labels, constraints, prompt }
-  Returns  →  { model, results: [{ toolName, label, result, score }], ... }
+  POST / or /predict  →  { request_id, image_url, labels, constraints, prompt }
+  Returns             →  { model, results: [{ toolName, label, result, score }], ... }
 
 Quick start:
   pip install -r requirements.txt
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import io
 import logging
+import math
 import time
 from typing import Any
 
@@ -42,6 +43,7 @@ processor = None
 device = "cpu"
 
 MODEL_NAME = "microsoft/Florence-2-base"
+DEFAULT_EPSILON = 0.005
 
 
 # ── request / response schemas ────────────────────────────────────────
@@ -56,6 +58,9 @@ class Constraints(BaseModel):
     allowed_tools: list[str] = []
     max_results_per_label: int = 100
     filter_by_labels: bool = False
+    box_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    text_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    epsilon: float | None = None
 
 
 class PredictRequest(BaseModel):
@@ -65,6 +70,9 @@ class PredictRequest(BaseModel):
     labels: list[LabelItem] = []
     constraints: Constraints = Field(default_factory=Constraints)
     prompt: str | None = None
+    box_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    text_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    epsilon: float | None = None
 
 
 class ResultItem(BaseModel):
@@ -82,6 +90,12 @@ class PredictResponse(BaseModel):
 
 
 # ── helpers ───────────────────────────────────────────────────────────
+def _clamp_epsilon(epsilon: float | None, default: float = DEFAULT_EPSILON) -> float:
+    if epsilon is None or isinstance(epsilon, bool) or not math.isfinite(epsilon):
+        return default
+    return max(0.0, min(0.05, float(epsilon)))
+
+
 def _download_image(url: str) -> Image.Image:
     with httpx.Client(timeout=30, follow_redirects=True) as client:
         resp = client.get(url)
@@ -155,7 +169,63 @@ def _coords_to_points(coords: list[Any]) -> list[dict[str, float]]:
     ]
 
 
-def _mask_to_polygon_points(mask: np.ndarray) -> list[dict[str, float]]:
+def _point_line_distance(
+    pt: dict[str, float], start: dict[str, float], end: dict[str, float]
+) -> float:
+    dx = end["x"] - start["x"]
+    dy = end["y"] - start["y"]
+    if dx == 0.0 and dy == 0.0:
+        return math.hypot(pt["x"] - start["x"], pt["y"] - start["y"])
+    return abs(dy * pt["x"] - dx * pt["y"] + end["x"] * start["y"] - end["y"] * start["x"]) / math.hypot(dx, dy)
+
+
+def _rdp_recursive(points: list[dict[str, float]], tol: float) -> list[dict[str, float]]:
+    if len(points) <= 2:
+        return points
+    max_dist = -1.0
+    split_idx = 0
+    start, end = points[0], points[-1]
+    for i in range(1, len(points) - 1):
+        d = _point_line_distance(points[i], start, end)
+        if d > max_dist:
+            max_dist = d
+            split_idx = i
+    if max_dist > tol:
+        left = _rdp_recursive(points[: split_idx + 1], tol)
+        right = _rdp_recursive(points[split_idx:], tol)
+        return left[:-1] + right
+    return [start, end]
+
+
+def _simplify_polygon_points(
+    points: list[dict[str, float]],
+    epsilon: float | None,
+) -> list[dict[str, float]]:
+    """Simplify closed polygon vertices using Douglas-Peucker scaled by perimeter."""
+    if epsilon is None or len(points) <= 3:
+        return points
+    eps_ratio = _clamp_epsilon(epsilon, default=0.0)
+    if eps_ratio <= 0.0:
+        return points
+    perimeter = sum(
+        math.hypot(
+            points[(i + 1) % len(points)]["x"] - points[i]["x"],
+            points[(i + 1) % len(points)]["y"] - points[i]["y"],
+        )
+        for i in range(len(points))
+    )
+    tol = eps_ratio * perimeter
+    if tol <= 0.0:
+        return points
+    closed = points + [points[0]]
+    simplified = _rdp_recursive(closed, tol)[:-1]
+    return simplified if len(simplified) >= 3 else points
+
+
+def _mask_to_polygon_points(
+    mask: np.ndarray,
+    epsilon: float = DEFAULT_EPSILON,
+) -> list[dict[str, float]]:
     """Extract the largest contour from a binary mask as polygon points."""
     import cv2
 
@@ -165,8 +235,8 @@ def _mask_to_polygon_points(mask: np.ndarray) -> list[dict[str, float]]:
     if not contours:
         return []
     largest = max(contours, key=cv2.contourArea)
-    epsilon = 0.005 * cv2.arcLength(largest, True)
-    approx = cv2.approxPolyDP(largest, epsilon, True)
+    eps = _clamp_epsilon(epsilon) * cv2.arcLength(largest, True)
+    approx = cv2.approxPolyDP(largest, eps, True)
     return [{"x": float(pt[0][0]), "y": float(pt[0][1])} for pt in approx]
 
 
@@ -322,6 +392,7 @@ def _segment_for_labels(
     max_per_label: int,
     filter_by_labels: bool = False,
     prompt: str | None = None,
+    epsilon: float | None = None,
 ) -> list[ResultItem]:
     """Detect all instances first, then segment each via <REGION_TO_SEGMENTATION>."""
     results: list[ResultItem] = []
@@ -366,6 +437,7 @@ def _segment_for_labels(
                         continue
                     points = _coords_to_points(coords)
                     if len(points) >= 3:
+                        points = _simplify_polygon_points(points, epsilon)
                         counts[canonical_label] = counts.get(canonical_label, 0) + 1
                         results.append(
                             ResultItem(
@@ -393,8 +465,9 @@ def _segment_for_labels(
     return results
 
 
-# ── main endpoint ─────────────────────────────────────────────────────
+# ── main endpoints ────────────────────────────────────────────────────
 @app.post("/", response_model=PredictResponse)
+@app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest) -> PredictResponse:
     start = time.perf_counter()
     try:
@@ -404,6 +477,7 @@ def predict(req: PredictRequest) -> PredictResponse:
 
     allowed = set(req.constraints.allowed_tools) if req.constraints.allowed_tools else None
     max_per = req.constraints.max_results_per_label
+    req_epsilon = req.epsilon if req.epsilon is not None else req.constraints.epsilon
     results: list[ResultItem] = []
 
     need_detect = allowed is None or bool(allowed & {"rectTool", "pointTool"})
@@ -447,11 +521,20 @@ def predict(req: PredictRequest) -> PredictResponse:
                     max_per,
                     req.constraints.filter_by_labels,
                     prompt=req.prompt,
+                    epsilon=req_epsilon,
                 )
             )
 
     latency = int((time.perf_counter() - start) * 1000)
     return PredictResponse(model=MODEL_NAME, latency_ms=latency, results=results)
+
+
+@app.post("/predict/interactive")
+def predict_interactive():
+    raise HTTPException(
+        status_code=501,
+        detail="Florence-2 does not support interactive click/box segmentation; use SAM 3 or GroundingDINO+SAM",
+    )
 
 
 @app.get("/health")
