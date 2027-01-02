@@ -12,35 +12,35 @@ importers:
         specifier: ^4.6.2
         version: 4.8.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/audio-annotator-react':
+        specifier: 1.11.0
+        version: 1.11.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/audio-react':
+        specifier: 1.8.0
+        version: 1.8.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/components-react':
         specifier: 1.10.0
         version: 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/audio-react':
-        specifier: 1.7.0
-        version: 1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/components-react':
-        specifier: 1.9.0
-        version: 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/formatter':
         specifier: 1.0.2
         version: 1.0.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/i18n':
-        specifier: 1.2.0
-        version: 1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 1.3.0
+        version: 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/image':
-        specifier: 1.5.2
-        version: 1.5.2
+        specifier: 1.6.0
+        version: 1.6.0
       '@labelu/image-annotator-react':
-        specifier: 2.5.4
-        version: 2.5.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 2.6.0
+        version: 2.6.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/interface':
         specifier: 1.3.1
         version: 1.3.1
       '@labelu/video-annotator-react':
-        specifier: 1.5.4
-        version: 1.5.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 1.6.0
+        version: 1.6.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/video-react':
-        specifier: 1.6.4
-        version: 1.6.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 1.7.0
+        version: 1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.0.0
         version: 5.109.0(@types/react@18.3.33)(react@18.3.1)
@@ -540,20 +540,20 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@labelu/audio-annotator-react@1.10.0':
-    resolution: {integrity: sha512-opEM57Yn8H2CeyKgJunUZ4BHIkenuUEYv5eVlrzmnj0Au/GSMBGtbFcOR7xqIpfMNiy4DgzS62i+MzKNcfjNQA==}
+  '@labelu/audio-annotator-react@1.11.0':
+    resolution: {integrity: sha512-5xkVyIoQGVcgBhAAxZRvnS+yFKZxeU1AHdOUJzo8Wu0bNXyTuRfNnU2NEs8Irz+5JCNnXAhsh5+uaXMJCk2JMw==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@labelu/audio-react@1.7.0':
-    resolution: {integrity: sha512-oFDBINB8w8E2Z36RMmmhZRdYR9D16olhAPGk0Bmu/HorZx5vFlPdAPCU3CyTGb/+m4r10dsXc0g7yav19DFDww==}
+  '@labelu/audio-react@1.8.0':
+    resolution: {integrity: sha512-Om8AcMxsGbJkSFJPUokuunpoGsqw0a+ZH7EM1hW+cQperQDIly/q0jwIs8V1fCpXjQoZBzxB1Yh1MSymr5rGIQ==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@labelu/components-react@1.9.0':
-    resolution: {integrity: sha512-1cfSD62zKnOGugoonw4PUld7/0DM/PgFdTGJjv/Ym22Ih2+jXjSsii/4Q82Z4mzuWzKI8sLKpTIeRQFFTayEAA==}
+  '@labelu/components-react@1.10.0':
+    resolution: {integrity: sha512-ci4EpqHQrfg+SreASeMnapVfQ6mn7+JD8z4gDm4YVX9hhMy/5mILaOulLdwJvDglpJugdtbVBxP/FxDmD5at6Q==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -564,32 +564,32 @@ packages:
       react: '>=16.9.0'
       react-dom: '>=16.9.0'
 
-  '@labelu/i18n@1.2.0':
-    resolution: {integrity: sha512-vAnRg0spsQmSoqBjfHVhSUnfxRFk4y4vKvhcPowCnG9NylySvd/FW8OutfSslvTUW5JVH/hHrS6U0w+hAZOcnQ==}
+  '@labelu/i18n@1.3.0':
+    resolution: {integrity: sha512-zlAww3s3u3LY6t9P0S3SINvKYZHnv1GVG7A15AS2zad6uN3RYMTdjC4QFc3wxBMRs7kgAnzrfSo9hx6KE3K6kA==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@labelu/image-annotator-react@2.5.4':
-    resolution: {integrity: sha512-UcQmIb57YABdxktmMfpDGMz4hEIZH9APvaUyJKnJFI4qcyZ4dbXpZTyqgkzHem1YGuz0PJXDv6KKJzriqX1O9Q==}
+  '@labelu/image-annotator-react@2.6.0':
+    resolution: {integrity: sha512-XyZdyf9+mX5+oJOV9tIE1yZ0rdKbbuAkVZumOuQhchX7XBaNQkhieD2lxangtDvHyE5cv1hZs08tJI2OmLoC2A==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@labelu/image@1.5.2':
-    resolution: {integrity: sha512-kNZeKXfVD23fbv3UEkGMFLBU9wqnE4+HsgA6/43a1eENTEpJds401m3nHwwocUouHWdS+0MLQZXcNokzMI4Zaw==}
+  '@labelu/image@1.6.0':
+    resolution: {integrity: sha512-jn7BN6A/rPFj60Nnjke73FHzbO7wDJKmWYEkeFh4iNhWuZSYQChLv3WU2WKUgwRgXnM42Q5CR4go4MziAGD3lw==}
 
   '@labelu/interface@1.3.1':
     resolution: {integrity: sha512-QmZS3ZoM/wfq0IdhGCEEUTYNsYWWEV0qx/gU67C0KPD9oprrDrLr2NAFf7QpHLkB0E5OhvEe6zjz+3nb3kjPhQ==}
 
-  '@labelu/video-annotator-react@1.5.4':
-    resolution: {integrity: sha512-zPXzMaRKpoNTmDNDmwQxKS9bumu6KP1b5jQyqcUVDSzcAJ5ah2m5r40daTriUw7i40lU1bgl91f9775aMQFSuQ==}
+  '@labelu/video-annotator-react@1.6.0':
+    resolution: {integrity: sha512-mhlVq2plSBQfLINV7VtlF644xIN+tq1EFgB7S2UuucnqXDZyXxqkFHK81P4BB4mPXj/b4LcT5biMwcvUwZ/ZmQ==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@labelu/video-react@1.6.4':
-    resolution: {integrity: sha512-m+OQKk3llYv2kevPPiueAlkVasXTPAEbWUrs0mUasZzOOkyPUlH6SgatkiNt1FsOIetmAd5rvKLjNXr+r58Rlw==}
+  '@labelu/video-react@1.7.0':
+    resolution: {integrity: sha512-KYE/sDMa8vfTpU0pNnr40PzwrP3j0KbIchAQ628AMrVwzSuyqMzYKOXsc/bMippsXRSq1RSNcN4Bwfkrb1EX1A==}
     peerDependencies:
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -3432,11 +3432,11 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@labelu/audio-annotator-react@1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/audio-annotator-react@1.11.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/audio-react': 1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/components-react': 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/i18n': 1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/audio-react': 1.8.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/components-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/i18n': 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/interface': 1.3.1
       lodash.clonedeep: 4.5.0
       polished: 4.3.1
@@ -3448,9 +3448,9 @@ snapshots:
       - css-to-react-native
       - react-native
 
-  '@labelu/audio-react@1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/audio-react@1.8.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/components-react': 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/components-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       polished: 4.3.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
@@ -3461,9 +3461,9 @@ snapshots:
       - css-to-react-native
       - react-native
 
-  '@labelu/components-react@1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/components-react@1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/i18n': 1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/i18n': 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       polished: 4.3.1
       rc-collapse: 3.9.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       rc-dialog: 9.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3487,7 +3487,7 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@labelu/i18n@1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/i18n@1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       i18next: 22.5.1
       i18next-browser-languagedetector: 8.3.2
@@ -3497,11 +3497,11 @@ snapshots:
     transitivePeerDependencies:
       - react-native
 
-  '@labelu/image-annotator-react@2.5.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/image-annotator-react@2.6.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/components-react': 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/i18n': 1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/image': 1.5.2
+      '@labelu/components-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/i18n': 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/image': 1.6.0
       '@labelu/interface': 1.3.1
       lodash.clonedeep: 4.5.0
       polished: 4.3.1
@@ -3514,7 +3514,7 @@ snapshots:
       - css-to-react-native
       - react-native
 
-  '@labelu/image@1.5.2':
+  '@labelu/image@1.6.0':
     dependencies:
       color: 4.2.3
       eventemitter3: 5.0.4
@@ -3524,13 +3524,13 @@ snapshots:
 
   '@labelu/interface@1.3.1': {}
 
-  '@labelu/video-annotator-react@1.5.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/video-annotator-react@1.6.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/audio-annotator-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/components-react': 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@labelu/i18n': 1.2.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/audio-annotator-react': 1.11.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/components-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/i18n': 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@labelu/interface': 1.3.1
-      '@labelu/video-react': 1.6.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/video-react': 1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       polished: 4.3.1
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
@@ -3540,9 +3540,10 @@ snapshots:
       - css-to-react-native
       - react-native
 
-  '@labelu/video-react@1.6.4(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@labelu/video-react@1.7.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@labelu/components-react': 1.9.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/components-react': 1.10.0(css-to-react-native@3.2.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@labelu/i18n': 1.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       polished: 4.3.1
       rc-tooltip: 6.4.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react: 18.3.1
