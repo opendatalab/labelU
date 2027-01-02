@@ -1,17 +1,18 @@
 import { useEffect, useCallback, useContext, useMemo, useState } from 'react';
 import { useNavigate, useParams, useRevalidator, useRouteLoaderData, useSearchParams } from 'react-router-dom';
-import { Button, Checkbox, Dropdown, Tag, Tooltip } from 'antd';
+import { Button, Tag, Tooltip } from 'antd';
 import _, { debounce } from 'lodash-es';
 import { set } from 'lodash/fp';
 import { useTranslation } from '@labelu/i18n';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { FlexLayout } from '@labelu/components-react';
-import { QuestionCircleOutlined } from '@ant-design/icons';
+import { AimOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 
 import { ReactComponent as SparklesIcon } from '@/assets/svg/spark.svg';
 import commonController from '@/utils/common';
 import { getAnnotationCount } from '@/utils';
+import { DEFAULT_AI_SETTINGS } from '@/utils/aiSettings';
 import { imageAnnotationRef, videoAnnotationRef, audioAnnotationRef } from '@/pages/tasks.[id].samples.[id]';
 import type { SampleListResponse, SampleResponse } from '@/api/types';
 import { MediaType, SampleState } from '@/api/types';
@@ -23,6 +24,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { generateDefaultValues } from '@/utils/generateGlobalToolDefaultValues';
 
 import AnnotationContext from '../../annotation.context';
+import AiSettingsPopover from '../aiSettingsPopover';
 
 interface AnnotationRightCornerProps {
   // 用于标注预览
@@ -73,6 +75,11 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     isDirty,
     preAnnotationBadge,
     preAnnotationModel,
+    aiSettings = DEFAULT_AI_SETTINGS,
+    onChangeAiSettings,
+    smartSelectActive,
+    canUseSmartSelect,
+    onToggleSmartSelect,
     onAutoLabelSuccess,
     onSampleSaved,
   } = useContext(AnnotationContext);
@@ -88,10 +95,6 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   const isLockedByOther = Boolean(currentEditingUser && me.data && currentEditingUser.user_id !== me.data.id);
   const canEditCurrentSample = !isLockedByOther;
   const [isAutoLabeling, setIsAutoLabeling] = useState(false);
-  const [filterByLabels, setFilterByLabels] = useState<boolean>(() => {
-    const stored = localStorage.getItem('ai_filter_by_labels');
-    return stored === null ? true : stored === 'true';
-  });
 
   // 第一次进入就是40的倍数时，获取下一页数据
   useEffect(() => {
@@ -389,9 +392,13 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
 
     setIsAutoLabeling(true);
     try {
+      const trimmedPrompt = aiSettings.prompt.trim();
       const response = await autoLabelSample(+taskId, +sampleId, {
         overwrite: true,
-        filter_by_labels: filterByLabels,
+        filter_by_labels: aiSettings.filterByLabels,
+        box_threshold: aiSettings.boxThreshold,
+        epsilon: aiSettings.epsilon,
+        prompt: trimmedPrompt ? trimmedPrompt : undefined,
       });
       onAutoLabelSuccess?.(+sampleId, response.data?.pre_annotation_id ?? undefined);
       revalidator.revalidate();
@@ -407,8 +414,11 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
       setIsAutoLabeling(false);
     }
   }, [
+    aiSettings.boxThreshold,
+    aiSettings.epsilon,
+    aiSettings.filterByLabels,
+    aiSettings.prompt,
     canEditCurrentSample,
-    filterByLabels,
     noSave,
     onAutoLabelSuccess,
     revalidator,
@@ -615,35 +625,39 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         )}
       </FlexLayout>
       {task?.media_type === MediaType.IMAGE && (
-        <Dropdown.Button
-          type="text"
-          onClick={commonController.debounce(handleAutoLabel, 100)}
-          disabled={isGlobalLoading || isAutoLabeling || !canEditCurrentSample}
-          menu={{
-            items: [
-              {
-                key: 'filter_by_labels',
-                label: (
-                  <Checkbox
-                    checked={filterByLabels}
-                    onChange={(e) => {
-                      const val = e.target.checked;
-                      setFilterByLabels(val);
-                      localStorage.setItem('ai_filter_by_labels', String(val));
-                    }}
-                  >
-                    {t('filterByLabels')}
-                  </Checkbox>
-                ),
-              },
-            ],
-          }}
-        >
-          <FlexLayout items="center" gap="0.5rem">
-            <SparklesIcon />
-            {isAutoLabeling ? t('aiAutoLabeling') : t('aiAutoLabel')}
-          </FlexLayout>
-        </Dropdown.Button>
+        <FlexLayout items="center" gap="0.25rem">
+          <Button
+            type="text"
+            onClick={commonController.debounce(handleAutoLabel, 100)}
+            disabled={isGlobalLoading || isAutoLabeling || !canEditCurrentSample}
+          >
+            <FlexLayout items="center" gap="0.5rem">
+              <SparklesIcon />
+              {isAutoLabeling ? t('aiAutoLabeling') : t('aiAutoLabel')}
+            </FlexLayout>
+          </Button>
+          {onChangeAiSettings && (
+            <AiSettingsPopover
+              settings={aiSettings}
+              onChange={onChangeAiSettings}
+              disabled={isGlobalLoading || isAutoLabeling || !canEditCurrentSample}
+            />
+          )}
+          {canUseSmartSelect && onToggleSmartSelect && (
+            <Tooltip title={t('smartSelectTip') ?? undefined} placement="bottom">
+              <Button
+                type={smartSelectActive ? 'primary' : 'text'}
+                ghost={Boolean(smartSelectActive)}
+                icon={<AimOutlined />}
+                onClick={onToggleSmartSelect}
+                disabled={isGlobalLoading || isAutoLabeling || !canEditCurrentSample}
+                data-testid="smart-select-toggle"
+              >
+                {t('smartSelect')}
+              </Button>
+            </Tooltip>
+          )}
+        </FlexLayout>
       )}
       {isSampleSkipped ? (
         <Button
