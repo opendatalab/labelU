@@ -1,21 +1,26 @@
 export interface WebSocketClientOptions {
   reconnectInterval: number;
+  maxReconnectInterval: number;
   maxReconnectAttempts: number;
 }
 
+export type WebSocketUrlProvider = string | (() => string | null | undefined);
+
 export default class WebSocketClient {
-  public url: string;
+  public url: WebSocketUrlProvider;
   public options: WebSocketClientOptions;
   public reconnectAttempts: number;
   public handlers: Map<string, ((data?: any) => void)[]> = new Map();
   public ws: WebSocket | null = null;
   private shouldReconnect: boolean = true;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(url: string, options = {}) {
+  constructor(url: WebSocketUrlProvider, options: Partial<WebSocketClientOptions> = {}) {
     this.url = url;
     this.options = {
-      reconnectInterval: 3000,
-      maxReconnectAttempts: 5,
+      reconnectInterval: 1000,
+      maxReconnectInterval: 30000,
+      maxReconnectAttempts: 10,
       ...options,
     };
     this.reconnectAttempts = 0;
@@ -24,16 +29,53 @@ export default class WebSocketClient {
     this.on('ping', () => this.send('pong', null));
   }
 
+  private _clearReconnectTimer() {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private _resolveUrl(): string | null {
+    const resolved = typeof this.url === 'function' ? this.url() : this.url;
+    return resolved || null;
+  }
+
   public connect() {
+    this._clearReconnectTimer();
     this.shouldReconnect = true;
-    this.ws = new WebSocket(this.url);
+
+    const targetUrl = this._resolveUrl();
+    if (!targetUrl) {
+      this.emit('disconnect', { code: 0, reason: 'Missing WebSocket URL' });
+      return;
+    }
+
+    if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onclose = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+        this.ws.close();
+      }
+    }
+
+    this.ws = new WebSocket(targetUrl);
     this._setupEventHandlers();
   }
 
   public disconnect() {
     this.shouldReconnect = false;
+    this._clearReconnectTimer();
     if (this.ws) {
-      this.ws.close();
+      const socket = this.ws;
+      this.ws = null;
+      socket.onopen = null;
+      socket.onclose = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.close();
     }
   }
 
@@ -41,24 +83,42 @@ export default class WebSocketClient {
     if (!this.ws) {
       return;
     }
-    this.ws.onopen = () => {
+    const socket = this.ws;
+    socket.onopen = () => {
+      if (this.ws !== socket) {
+        return;
+      }
       this.reconnectAttempts = 0;
       this.emit('connect');
     };
 
-    this.ws.onclose = () => {
-      this.emit('disconnect');
+    socket.onclose = (event) => {
+      if (this.ws !== socket) {
+        return;
+      }
+      this.ws = null;
+      this.emit('disconnect', { code: event.code, reason: event.reason });
       if (this.shouldReconnect) {
         this.reconnect();
       }
     };
 
-    this.ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      this.emit(message.type, message.data);
+    socket.onmessage = (event) => {
+      if (this.ws !== socket) {
+        return;
+      }
+      try {
+        const message = JSON.parse(event.data);
+        this.emit(message.type, message.data);
+      } catch {
+        // ignore malformed frames
+      }
     };
 
-    this.ws.onerror = (error) => {
+    socket.onerror = (error) => {
+      if (this.ws !== socket) {
+        return;
+      }
       this.emit('error', error);
     };
   }
@@ -70,9 +130,24 @@ export default class WebSocketClient {
   }
 
   public reconnect() {
+    if (!this.shouldReconnect) {
+      return;
+    }
     if (this.reconnectAttempts < this.options.maxReconnectAttempts) {
       this.reconnectAttempts++;
-      setTimeout(() => this.connect(), this.options.reconnectInterval);
+      const delay = Math.min(
+        this.options.reconnectInterval * 2 ** (this.reconnectAttempts - 1),
+        this.options.maxReconnectInterval,
+      );
+      this._clearReconnectTimer();
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this.shouldReconnect) {
+          this.connect();
+        }
+      }, delay);
+    } else {
+      this.emit('reconnect_failed');
     }
   }
 
