@@ -186,9 +186,20 @@ jobs:
           path: dist/
 
       - name: Publish to PyPI via OIDC Trusted Publishing
+        id: publish-oidc
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+
+      - name: Publish to PyPI via PYPI_TOKEN fallback
+        if: ${{ steps.publish-oidc.outcome == 'failure' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist/
+          attestations: false
+          skip-existing: true
 
   release:
     needs: [prepare, publish-pypi]
