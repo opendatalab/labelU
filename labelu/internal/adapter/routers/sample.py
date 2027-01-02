@@ -14,12 +14,14 @@ from labelu.internal.domain.models.user import User
 from labelu.internal.dependencies.user import get_current_user
 from labelu.internal.application.service import sample as service
 from labelu.internal.application.service import auto_label as auto_label_service
+from labelu.internal.application.service import text_sample as text_sample_service
 from labelu.internal.application.command.auto_label import AutoLabelCommand, BatchAutoLabelCommand
 from labelu.internal.application.command.sample import ExportType
 from labelu.internal.application.command.sample import PatchSampleCommand
 from labelu.internal.application.command.sample import CreateSampleCommand
 from labelu.internal.application.command.sample import DeleteSampleCommand
 from labelu.internal.application.command.sample import ExportSampleCommand
+from labelu.internal.application.command.sample import ImportTextSamplesCommand
 from labelu.internal.application.command.datasource import ImportS3SamplesCommand
 from labelu.internal.application.response.base import OkResp
 from labelu.internal.application.response.base import MetaData
@@ -27,6 +29,7 @@ from labelu.internal.application.response.base import CommonDataResp
 from labelu.internal.application.response.base import OkRespWithMeta
 from labelu.internal.application.response.sample import SampleResponse
 from labelu.internal.application.response.sample import CreateSampleResponse
+from labelu.internal.application.response.sample import ImportTextSamplesResponse
 from labelu.internal.application.response.auto_label import AutoLabelResponse, AutoLabelJobResponse
 from labelu.internal.application.response.export import ExportJobResponse
 from labelu.internal.adapter.persistence import crud_export_job
@@ -72,6 +75,40 @@ async def create(
 
     # response
     return OkResp[CreateSampleResponse](data=data)
+
+
+@router.post(
+    "/{task_id}/samples/import-text",
+    response_model=OkResp[ImportTextSamplesResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def import_text_samples(
+    task_id: int,
+    cmd: ImportTextSamplesCommand,
+    authorization: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(db_module.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Import text samples from an uploaded dataset attachment (.txt/.jsonl/.json/.xlsx).
+    One sample per row; row-level tags/texts become pre-annotations.
+    """
+
+    try:
+        data = text_sample_service.import_text_dataset(
+            db=db,
+            task_id=task_id,
+            attachment_id=cmd.attachment_id,
+            current_user=current_user,
+        )
+    except ValueError as exc:
+        raise LabelUException(
+            code=ErrorCode.CODE_50000_TASK_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            message=str(exc),
+        )
+
+    return OkResp[ImportTextSamplesResponse](data=ImportTextSamplesResponse(**data))
 
 
 @router.get(

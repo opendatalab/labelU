@@ -11,6 +11,8 @@ class ExportType(str, Enum):
     """
 
     JSON = "JSON"
+    JSONL = "JSONL"
+    XLSX = "XLSX"
     MASK = "MASK"
     COCO = "COCO"
     YOLO = "YOLO"
@@ -57,4 +59,11 @@ class ExportSampleCommand(BaseModel):
     sample_ids: Union[List[Annotated[int, Field(gt=0)]], None] = Field(
         min_length=1,
         description="description: sample id",
+    )
+
+
+class ImportTextSamplesCommand(BaseModel):
+    attachment_id: int = Field(
+        gt=0,
+        description="description: dataset attachment id (.txt/.jsonl/.json/.xlsx)",
     )

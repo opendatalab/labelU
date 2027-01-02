@@ -218,7 +218,7 @@ const FormConfig = () => {
       return [];
     }
 
-    const toolOptions = toolMapping[task.media_type!];
+    const toolOptions = toolMapping[task.media_type as keyof typeof toolMapping];
 
     return [
       {

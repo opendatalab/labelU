@@ -198,6 +198,10 @@ uv run --frozen --group test pytest
 
 - [使用说明](https://opendatalab.github.io/labelU)
 
+## 接口文档
+
+- [文本标注模块接口文档](docs/text-annotation-api.md)
+
 ## 标注格式
 
 - [格式说明](https://opendatalab.github.io/labelU/#/schema)

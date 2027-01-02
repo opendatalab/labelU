@@ -200,16 +200,33 @@ const CreateTask = () => {
   }, [annotationFormInstance, basicFormInstance, taskData]);
 
   useEffect(() => {
+    if (taskData?.media_type === MediaType.TEXT) {
+      const textCfg = (toolsConfig as any)?.text;
+      toggleAnnotationFormValidation(
+        !!((textCfg?.tags?.length ?? 0) > 0 || (textCfg?.texts?.length ?? 0) > 0),
+      );
+
+      return;
+    }
+
     if (isEmpty(toolsConfig?.tools)) {
       toggleAnnotationFormValidation(false);
     }
-  }, [toolsConfig?.tools]);
+  }, [toolsConfig, taskData?.media_type]);
 
   const onAnnotationFormChange = useCallback(() => {
     annotationFormInstance.validateFields().then((values) => {
+      if (taskData?.media_type === MediaType.TEXT) {
+        toggleAnnotationFormValidation(
+          !!((values.text?.tags?.length ?? 0) > 0 || (values.text?.texts?.length ?? 0) > 0),
+        );
+
+        return;
+      }
+
       toggleAnnotationFormValidation(size(values.tools) > 0);
     });
-  }, [annotationFormInstance]);
+  }, [annotationFormInstance, taskData?.media_type]);
 
   const [template, setTemplate] = useState<unknown>(null);
 
@@ -223,32 +240,63 @@ const CreateTask = () => {
       }
 
       const annotationConfig = annotationFormInstance.getFieldsValue();
-      const emptyType = isContainEmptyOption(annotationConfig);
+      const isTextTask = taskData?.media_type === MediaType.TEXT;
 
-      if (emptyType === 'attribute') {
-        commonController.notificationErrorMessage({ message: t('mustHaveAtLeastOneAttribute') }, 2);
-        return;
-      }
+      let configPayload: string;
 
-      if (emptyType === 'option') {
-        commonController.notificationErrorMessage({ message: t('mustHaveAtLeastOneOption') }, 2);
-        return;
-      }
+      if (isTextTask) {
+        // 文本标注任务：统一 tagTool/textTool 结构，校验至少一个属性
+        const textCfg = annotationConfig.text ?? {};
+        const tagAttrs = (textCfg.tags ?? [])
+          .filter((attr: any) => attr?.key?.trim() && attr?.value?.trim())
+          .map((attr: any) => ({
+            key: attr.key.trim(),
+            value: attr.value.trim(),
+            multi: !!attr.multi,
+            options: (attr.options ?? [])
+              .filter((o: any) => o?.value?.trim())
+              .map((o: any) => ({ key: o.value.trim(), value: o.value.trim(), color: o.color })),
+          }));
+        const textAttrs = (textCfg.texts ?? [])
+          .filter((attr: any) => attr?.key?.trim() && attr?.value?.trim())
+          .map((attr: any) => ({ key: attr.key.trim(), value: attr.value.trim() }));
 
-      if (
-        _.chain(annotationConfig).get('tools').isEmpty().value() &&
-        currentStep === StepEnum.Config &&
-        !isFromCancel
-      ) {
-        commonController.notificationErrorMessage({ message: t('pleaseSelectTool') }, 2);
-        return;
+        if (tagAttrs.length === 0 && textAttrs.length === 0) {
+          commonController.notificationErrorMessage({ message: t('textConfigNeedLabel') }, 2);
+          return;
+        }
+
+        configPayload = JSON.stringify({ tools: [], text: { tags: tagAttrs, texts: textAttrs } });
+      } else {
+        const emptyType = isContainEmptyOption(annotationConfig);
+
+        if (emptyType === 'attribute') {
+          commonController.notificationErrorMessage({ message: t('mustHaveAtLeastOneAttribute') }, 2);
+          return;
+        }
+
+        if (emptyType === 'option') {
+          commonController.notificationErrorMessage({ message: t('mustHaveAtLeastOneOption') }, 2);
+          return;
+        }
+
+        if (
+          _.chain(annotationConfig).get('tools').isEmpty().value() &&
+          currentStep === StepEnum.Config &&
+          !isFromCancel
+        ) {
+          commonController.notificationErrorMessage({ message: t('pleaseSelectTool') }, 2);
+          return;
+        }
+
+        configPayload = JSON.stringify(annotationConfig);
       }
 
       return updateTaskConfig
         .mutateAsync({
           ...taskData,
           ...basicFormInstance.getFieldsValue(),
-          config: JSON.stringify(annotationConfig),
+          config: configPayload,
         })
         .then(() => {
           navigate(`/tasks/${taskData!.id}`);
@@ -346,7 +394,10 @@ const CreateTask = () => {
         }
 
         const annotationConfig = annotationFormInstance.getFieldsValue();
-        const config = omit(['media_type'])(annotationConfig);
+        const config =
+          taskData?.media_type === MediaType.TEXT
+            ? { tools: [], text: annotationConfig.text ?? {} }
+            : omit(['media_type'])(annotationConfig);
 
         revalidator.revalidate();
 
@@ -616,6 +667,8 @@ const CreateTask = () => {
         _config = convertAudioAndVideoConfig(annotationFormInstance.getFieldsValue());
       } else if (taskData?.media_type === MediaType.IMAGE) {
         _config = convertImageConfig(annotationFormInstance.getFieldsValue());
+      } else if (taskData?.media_type === MediaType.TEXT) {
+        _config = { text: annotationFormInstance.getFieldsValue().text ?? {} };
       }
 
       if (bridgeRef.current) {

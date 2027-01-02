@@ -153,6 +153,8 @@ export enum ExportType {
   LABEL_ME = 'LABEL_ME',
   TF_RECORD = 'TF_RECORD',
   PASCAL_VOC = 'PASCAL_VOC',
+  JSONL = 'JSONL',
+  XLSX = 'XLSX',
 }
 
 export interface GetApiV1TasksTaskIdGetParams {
@@ -210,6 +212,7 @@ export enum MediaType {
   IMAGE = 'IMAGE',
   VIDEO = 'VIDEO',
   AUDIO = 'AUDIO',
+  TEXT = 'TEXT',
   // TODO: 后续支持
   // POINT_CLOUD = 'POINT_CLOUD',
 }

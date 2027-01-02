@@ -12,6 +12,15 @@ class CreateSampleResponse(BaseModel):
     )
 
 
+class ImportTextSamplesResponse(BaseModel):
+    imported: Union[int, None] = Field(
+        default=None, description="description: imported text sample count"
+    )
+    ids: Union[List[int], None] = Field(
+        default=None, description="description: created sample ids"
+    )
+
+
 class SampleResponse(BaseModel):
     id: Union[int, None] = Field(default=None, description="description: annotation id")
     inner_id: Union[int, None] = Field(default=None, description="description: inner id of a sample in task")

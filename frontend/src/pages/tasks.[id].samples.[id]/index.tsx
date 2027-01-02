@@ -28,6 +28,8 @@ import useMe from '@/hooks/useMe';
 
 import SlideLoader from './components/slideLoader';
 import AnnotationRightCorner from './components/annotationRightCorner';
+import type { TextAnnotatorRef } from './components/textAnnotator';
+import TextAnnotator from './components/textAnnotator';
 import AnnotationContext from './annotation.context';
 import { LoadingWrapper, Wrapper } from './style';
 import useSampleWs from '../../hooks/useSampleWs';
@@ -37,6 +39,7 @@ type AllToolName = ToolName | 'segment' | 'frame' | 'tag' | 'text';
 export const imageAnnotationRef = createRef<ImageAnnotatorRef>();
 export const videoAnnotationRef = createRef<AudioAndVideoAnnotatorRef>();
 export const audioAnnotationRef = createRef<AudioAndVideoAnnotatorRef>();
+export const textAnnotationRef = createRef<TextAnnotatorRef>();
 
 const PREVIEW_OFFSET_TOP = 102;
 const OFFSET_TOP = 158;
@@ -359,6 +362,41 @@ const AnnotationPage = () => {
         preAnnotations={sample.data.state === SampleState.NEW ? preAnnotations : undefined}
       />
     );
+  }
+
+  if (task?.media_type === MediaType.TEXT) {
+    // 文本标注：工具调用 / QA / 多轮对话工作台，key 随样本切换重置状态
+    const textConfig = ((configFromParent as any)?.text ?? (taskConfig as any)?.text) || {};
+    let textPreAnnotation: unknown;
+
+    if (sample.data.state === SampleState.NEW && preAnnotation) {
+      try {
+        textPreAnnotation = JSON.parse(_.get(preAnnotation, 'data[0].data', 'null'))?.annotations;
+      } catch {
+        textPreAnnotation = undefined;
+      }
+    }
+
+    content = (
+      <TextAnnotator
+        key={sample.data.id}
+        ref={textAnnotationRef}
+        sampleId={sample.data.id as number}
+        fileUrl={sample.data.file?.url}
+        savedResult={sample.data.data?.result as string | undefined}
+        sampleState={sample.data.state}
+        preAnnotationData={textPreAnnotation}
+        config={textConfig}
+        disabled={!!disabled}
+        toolbarRight={topActionContent}
+        totalCount={totalCount}
+        sidebar={
+          <div style={{ width: 260, flexShrink: 0, borderRight: '1px solid #e5e7eb', overflow: 'hidden' }}>
+            {leftSiderContent}
+          </div>
+        }
+      />
+    );
   } else if (task?.media_type === MediaType.AUDIO) {
     content = (
       <AudioAnnotator
@@ -389,7 +427,7 @@ const AnnotationPage = () => {
     );
   }
 
-  if (_.isEmpty(taskConfig?.tools) && _.isEmpty(configFromParent)) {
+  if (task?.media_type !== MediaType.TEXT && _.isEmpty(taskConfig?.tools) && _.isEmpty(configFromParent)) {
     return (
       <FlexLayout.Content items="center" justify="center" flex>
         <Empty description={t('noTool')} />
