@@ -33,7 +33,7 @@ DEMO_PASSWORD = os.environ.get("PREVIEW_DEMO_PASSWORD", "Demo123456")
 
 def _draw_header(draw: ImageDraw.ImageDraw, title: str, subtitle: str = "") -> None:
     draw.rectangle([0, 0, 800, 42], fill=(20, 28, 42))
-    label = f"LabelU Preview | {title}" + (f" — {subtitle}" if subtitle else "")
+    label = f"LabelU Preview | {title}" + (f" - {subtitle}" if subtitle else "")
     draw.text((16, 14), label, fill=(240, 244, 248))
 
 
@@ -122,7 +122,7 @@ def make_demo_png(scene: str, filename: str) -> bytes:
         # Sedan, bus, pedestrian
         _draw_car(draw, 96, 248, 176, 96, (47, 128, 237))
         draw.rounded_rectangle([454, 196, 662, 326], radius=10, fill=(242, 153, 74), outline=(30, 34, 42), width=3)
-        for wx in range(472, 642, 42):
+        for wx in range(472, 620, 42):
             draw.rectangle([wx, 214, wx + 30, 258], fill=(208, 232, 248), outline=(50, 60, 74))
         for cx in (500, 614):
             draw.ellipse([cx - 16, 314, cx + 16, 346], fill=(35, 38, 44))

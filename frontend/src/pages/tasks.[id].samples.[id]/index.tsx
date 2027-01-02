@@ -41,6 +41,33 @@ export const audioAnnotationRef = createRef<AudioAndVideoAnnotatorRef>();
 const PREVIEW_OFFSET_TOP = 102;
 const OFFSET_TOP = 158;
 
+function normalizeSnapshotValue(val: any): any {
+  if (typeof val === 'number') {
+    return Math.round(val * 100) / 100;
+  }
+  if (Array.isArray(val)) {
+    return val.map(normalizeSnapshotValue);
+  }
+  if (val && typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const k of Object.keys(val).sort()) {
+      if (k === 'visible' || k === 'tool' || k === 'valid' || k === 'type') {
+        continue;
+      }
+      const v = val[k];
+      if (v === undefined || v === null) {
+        continue;
+      }
+      if (k === 'attributes' && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) {
+        continue;
+      }
+      out[k] = normalizeSnapshotValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
 function serializeAnnotationsSnapshot(annotations: Record<string, any> | undefined): string {
   if (!annotations || typeof annotations !== 'object') {
     return '{}';
@@ -55,13 +82,7 @@ function serializeAnnotationsSnapshot(annotations: Record<string, any> | undefin
     }
 
     normalized[key] = items
-      .map((item) => {
-        if (!item || typeof item !== 'object') {
-          return item;
-        }
-        const { visible: _visible, ...rest } = item;
-        return rest;
-      })
+      .map((item) => normalizeSnapshotValue(item))
       .sort((a, b) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
   }
 
@@ -85,7 +106,18 @@ const AnnotationPage = () => {
   const [committedSampleId, setCommittedSampleId] = useState<number | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const baselineSnapshotRef = useRef<string | null>(null);
+  const isHydratedRef = useRef<boolean>(false);
+  const isAutoLabelAppliedRef = useRef<boolean>(false);
   const dirtyCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const imageEngineCleanupRef = useRef<(() => void) | null>(null);
+  const baselineRafRef = useRef<number | null>(null);
+
+  const cancelPendingBaselineRaf = useCallback(() => {
+    if (baselineRafRef.current !== null) {
+      cancelAnimationFrame(baselineRafRef.current);
+      baselineRafRef.current = null;
+    }
+  }, []);
 
   const readCurrentAnnotationsSnapshot = useCallback(() => {
     if (task?.media_type === MediaType.IMAGE) {
@@ -100,14 +132,82 @@ const AnnotationPage = () => {
     return '{}';
   }, [task?.media_type]);
 
+  const scheduleDirtyCheck = useCallback(() => {
+    if (!isHydratedRef.current || baselineSnapshotRef.current === null) {
+      return;
+    }
+
+    if (dirtyCheckTimerRef.current) {
+      clearTimeout(dirtyCheckTimerRef.current);
+    }
+
+    dirtyCheckTimerRef.current = setTimeout(() => {
+      if (!isHydratedRef.current || baselineSnapshotRef.current === null) {
+        return;
+      }
+      const currentSnapshot = readCurrentAnnotationsSnapshot();
+      setIsDirty(currentSnapshot !== baselineSnapshotRef.current);
+    }, 150);
+  }, [readCurrentAnnotationsSnapshot]);
+
+  const captureHydratedBaseline = useCallback(() => {
+    cancelPendingBaselineRaf();
+    baselineRafRef.current = requestAnimationFrame(() => {
+      baselineRafRef.current = requestAnimationFrame(() => {
+        baselineRafRef.current = null;
+        if (isAutoLabelAppliedRef.current) {
+          isHydratedRef.current = true;
+          setIsDirty(true);
+          return;
+        }
+        baselineSnapshotRef.current = readCurrentAnnotationsSnapshot();
+        isHydratedRef.current = true;
+        setIsDirty(false);
+      });
+    });
+  }, [cancelPendingBaselineRaf, readCurrentAnnotationsSnapshot]);
+
+  const handleImageLoad = useCallback(
+    (engine: any) => {
+      if (imageEngineCleanupRef.current) {
+        imageEngineCleanupRef.current();
+        imageEngineCleanupRef.current = null;
+      }
+
+      if (engine && typeof engine.on === 'function' && typeof engine.off === 'function') {
+        const events = ['add', 'change', 'delete', 'attributesChange', 'relatedRelationDelete'];
+        events.forEach((evt) => engine.on(evt, scheduleDirtyCheck));
+        imageEngineCleanupRef.current = () => {
+          events.forEach((evt) => engine.off(evt, scheduleDirtyCheck));
+        };
+      }
+
+      captureHydratedBaseline();
+    },
+    [captureHydratedBaseline, scheduleDirtyCheck],
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelPendingBaselineRaf();
+      if (imageEngineCleanupRef.current) {
+        imageEngineCleanupRef.current();
+        imageEngineCleanupRef.current = null;
+      }
+    };
+  }, [cancelPendingBaselineRaf]);
+
   useEffect(() => {
     setAppliedAutoLabel((prev) => (prev && prev.sampleId === sample?.data?.id ? prev : null));
     setCommittedSampleId((prev) => (prev === sample?.data?.id ? prev : null));
-    setIsDirty(false);
+    isAutoLabelAppliedRef.current = false;
+    isHydratedRef.current = false;
     baselineSnapshotRef.current = null;
+    setIsDirty(false);
   }, [sample?.data?.id]);
 
   const handleAutoLabelSuccess = useCallback((targetSampleId: number, preAnnotationId?: number) => {
+    isAutoLabelAppliedRef.current = true;
     setAppliedAutoLabel({ sampleId: targetSampleId, preAnnotationId });
     setCommittedSampleId((prev) => (prev === targetSampleId ? null : prev));
     setIsDirty(true);
@@ -115,9 +215,11 @@ const AnnotationPage = () => {
 
   const handleSampleSaved = useCallback(
     (savedSampleId: number) => {
+      isAutoLabelAppliedRef.current = false;
       setAppliedAutoLabel((prev) => (prev?.sampleId === savedSampleId ? null : prev));
       setCommittedSampleId(savedSampleId);
       baselineSnapshotRef.current = readCurrentAnnotationsSnapshot();
+      isHydratedRef.current = true;
       setIsDirty(false);
     },
     [readCurrentAnnotationsSnapshot],
@@ -470,57 +572,60 @@ const AnnotationPage = () => {
   const disabled = isLockedByOther;
   const noSave = !!searchParams.get('noSave');
 
-  // Capture clean post-hydration snapshot whenever the active sample resets
+  // For IMAGE, baseline is anchored in handleImageLoad after backgroundImageLoaded + engine hydration.
+  // For AUDIO/VIDEO, MediaAnnotatorWrapper hydrates synchronously from props so double-RAF captures clean baseline.
   useEffect(() => {
     if (isAutoLabelAppliedForCurrentSample) {
       return;
     }
 
-    const timer = setTimeout(() => {
-      baselineSnapshotRef.current = readCurrentAnnotationsSnapshot();
+    if (task?.media_type === MediaType.IMAGE) {
+      isHydratedRef.current = false;
+      baselineSnapshotRef.current = null;
       setIsDirty(false);
-    }, 180);
+      return;
+    }
 
-    return () => clearTimeout(timer);
-  }, [editingSample, effectivePreAnnotations, isAutoLabelAppliedForCurrentSample, readCurrentAnnotationsSnapshot, sample?.data?.id]);
+    isHydratedRef.current = false;
+    baselineSnapshotRef.current = null;
+    setIsDirty(false);
+    captureHydratedBaseline();
 
-  // Track edits across canvas, timeline, and portaled attribute/global inputs
+    return () => cancelPendingBaselineRaf();
+  }, [
+    cancelPendingBaselineRaf,
+    captureHydratedBaseline,
+    editingSample,
+    effectivePreAnnotations,
+    isAutoLabelAppliedForCurrentSample,
+    sample?.data?.id,
+    task?.media_type,
+  ]);
+
+  // Track edits across canvas, timeline, and portaled attribute/global inputs (only after hydration)
   useEffect(() => {
     if (noSave || disabled || sample?.data?.state === SampleState.SKIPPED) {
       return;
     }
 
-    const scheduleCheck = () => {
-      if (dirtyCheckTimerRef.current) {
-        clearTimeout(dirtyCheckTimerRef.current);
-      }
-      dirtyCheckTimerRef.current = setTimeout(() => {
-        if (baselineSnapshotRef.current === null) {
-          return;
-        }
-        const currentSnapshot = readCurrentAnnotationsSnapshot();
-        setIsDirty(currentSnapshot !== baselineSnapshotRef.current);
-      }, 200);
-    };
-
-    document.addEventListener('pointerup', scheduleCheck, true);
-    document.addEventListener('keyup', scheduleCheck, true);
-    document.addEventListener('input', scheduleCheck, true);
-    document.addEventListener('change', scheduleCheck, true);
-    document.addEventListener('click', scheduleCheck, true);
+    document.addEventListener('pointerup', scheduleDirtyCheck, true);
+    document.addEventListener('keyup', scheduleDirtyCheck, true);
+    document.addEventListener('input', scheduleDirtyCheck, true);
+    document.addEventListener('change', scheduleDirtyCheck, true);
+    document.addEventListener('click', scheduleDirtyCheck, true);
 
     return () => {
-      document.removeEventListener('pointerup', scheduleCheck, true);
-      document.removeEventListener('keyup', scheduleCheck, true);
-      document.removeEventListener('input', scheduleCheck, true);
-      document.removeEventListener('change', scheduleCheck, true);
-      document.removeEventListener('click', scheduleCheck, true);
+      document.removeEventListener('pointerup', scheduleDirtyCheck, true);
+      document.removeEventListener('keyup', scheduleDirtyCheck, true);
+      document.removeEventListener('input', scheduleDirtyCheck, true);
+      document.removeEventListener('change', scheduleDirtyCheck, true);
+      document.removeEventListener('click', scheduleDirtyCheck, true);
       if (dirtyCheckTimerRef.current) {
         clearTimeout(dirtyCheckTimerRef.current);
         dirtyCheckTimerRef.current = null;
       }
     };
-  }, [disabled, noSave, readCurrentAnnotationsSnapshot, sample?.data?.state]);
+  }, [disabled, noSave, sample?.data?.state, scheduleDirtyCheck]);
 
   // Warn before closing/reloading tab with unsaved changes
   useEffect(() => {
@@ -544,6 +649,7 @@ const AnnotationPage = () => {
         toolbarRight={topActionContent}
         ref={imageAnnotationRef}
         onError={onError}
+        onLoad={handleImageLoad}
         // windows platform pixel issue
         offsetTop={configFromParent ? PREVIEW_OFFSET_TOP : OFFSET_TOP}
         editingSample={editingSample}

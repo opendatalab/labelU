@@ -126,7 +126,11 @@ jobs:
             HELPER_SRC="trusted"
           fi
           cp "${HELPER_SRC}/scripts/seed_preview.py" pr-src/preview_helpers/seed_preview.py
-          cp "${HELPER_SRC}/scripts/mock_model_server.py" pr-src/preview_helpers/mock_model_server.py
+          if [ -f "${HELPER_SRC}/scripts/mock_model_server.py" ]; then
+            cp "${HELPER_SRC}/scripts/mock_model_server.py" pr-src/preview_helpers/mock_model_server.py
+          elif [ -f "trusted/scripts/mock_model_server.py" ]; then
+            cp "trusted/scripts/mock_model_server.py" pr-src/preview_helpers/mock_model_server.py
+          fi
           cp "${HELPER_SRC}/docker/preview-entrypoint.sh" pr-src/preview_helpers/preview-entrypoint.sh
           echo "source_label=in-repo (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
 
