@@ -414,7 +414,17 @@ async def create_batch_job(
     )
 
 
-def get_batch_job(db: Session, task_id: int, job_id: int) -> AutoLabelJobResponse:
+def get_batch_job(
+    db: Session, task_id: int, job_id: int, current_user: User
+) -> AutoLabelJobResponse:
+    task = crud_task.get(db=db, task_id=task_id)
+    if not task:
+        raise LabelUException(
+            code=ErrorCode.CODE_50002_TASK_NOT_FOUND,
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    assert_task_access(task, current_user)
+
     job = crud_auto_label_job.get(db=db, job_id=job_id)
     if not job or job.task_id != task_id:
         raise LabelUException(

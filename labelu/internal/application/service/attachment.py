@@ -14,10 +14,15 @@ from labelu.internal.common.error_code import ErrorCode
 from labelu.internal.common.error_code import LabelUException
 from labelu.internal.common.storage import (
     build_attachment_api_path,
-    build_partial_api_path,
+    build_signed_attachment_api_path,
+    build_signed_partial_api_path,
     build_thumbnail_key,
     create_thumbnail_bytes,
     get_storage_backend,
+)
+from labelu.internal.application.service.access import (
+    assert_task_access,
+    assert_task_attachments,
 )
 from labelu.internal.domain.models.user import User
 from labelu.internal.domain.models.attachment import TaskAttachment
@@ -54,9 +59,14 @@ def build_attachment_response(attachment) -> AttachmentResponse | None:
         thumbnail_url = storage.get_read_url(thumbnail_key) if storage.exists(thumbnail_key) else None
         stream_url = url
     else:
-        url = attachment.url or build_attachment_api_path(attachment.path)
-        thumbnail_url = build_attachment_api_path(build_thumbnail_key(attachment.path))
-        stream_url = build_partial_api_path(attachment.path)
+        if attachment.path:
+            url = build_signed_attachment_api_path(attachment.path)
+            thumbnail_url = build_signed_attachment_api_path(build_thumbnail_key(attachment.path))
+            stream_url = build_signed_partial_api_path(attachment.path)
+        else:
+            url = attachment.url
+            thumbnail_url = None
+            stream_url = None
     return AttachmentResponse(
         id=attachment.id,
         filename=attachment.filename,
@@ -79,6 +89,8 @@ async def create(
             code=ErrorCode.CODE_50002_TASK_NOT_FOUND,
             status_code=status.HTTP_404_NOT_FOUND,
         )
+
+    assert_task_access(task, current_user)
 
         # file relative path
     path_filename = cmd.file.filename.split("/")
@@ -202,9 +214,9 @@ async def create(
         thumb_url = storage.get_read_url(thumbnail_key) if thumbnail_bytes else None
         stream = url
     else:
-        url = attachment_api_url
-        thumb_url = build_attachment_api_path(thumbnail_key) if thumbnail_bytes else None
-        stream = build_partial_api_path(attachment_url_path)
+        url = build_signed_attachment_api_path(attachment_url_path)
+        thumb_url = build_signed_attachment_api_path(thumbnail_key) if thumbnail_bytes else None
+        stream = build_signed_partial_api_path(attachment_url_path)
     return AttachmentResponse(
         id=attachment.id,
         url=url,
@@ -257,11 +269,11 @@ async def delete(
             status_code=status.HTTP_403_FORBIDDEN,
         )
 
+    # Ensure every attachment ID belongs to this task before deleting any files or rows.
+    attachments = assert_task_attachments(db=db, task_id=task_id, attachment_ids=cmd.attachment_ids)
+
     # delete media
     try:
-        attachments = crud_attachment.get_by_ids(
-            db=db, attachment_ids=cmd.attachment_ids
-        )
         for attachment in attachments:
             storage.delete(attachment.path)
             thumbnail_key = build_thumbnail_key(attachment.path)
@@ -272,7 +284,7 @@ async def delete(
 
     # delete
     with begin_transaction(db):
-        crud_attachment.delete(db=db, attachment_ids=cmd.attachment_ids)
+        crud_attachment.delete(db=db, attachment_ids=cmd.attachment_ids, task_id=task_id)
 
     # response
     return CommonDataResp(ok=True)

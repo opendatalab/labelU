@@ -1,0 +1,309 @@
+name: PR Preview (Render)
+
+on:
+  # Same-repo PRs get automatic preview on open/push and automatic cleanup on close.
+  # (Fork PRs cannot access secrets on `pull_request`; maintainers comment `/preview` instead.)
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - '.github/**'
+  # Slash command for maintainers on ANY PR (including external fork PRs):
+  #   /preview                -> build & deploy preview from PR frontend + backend
+  #   /preview destroy        -> destroy the preview service
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull Request number to preview or destroy'
+        required: true
+        type: number
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'deploy'
+        type: choice
+        options:
+          - deploy
+          - destroy
+          - reap
+  schedule:
+    # Daily sweep to delete Render preview services for closed/merged fork PRs
+    - cron: '0 4 * * *'
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: labelu-pr-preview-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || 'reap' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy') ||
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.draft == false &&
+        github.event.action != 'closed'
+      ) ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+        startsWith(github.event.comment.body, '/preview') &&
+        !startsWith(github.event.comment.body, '/preview destroy') &&
+        !startsWith(github.event.comment.body, '/preview clean')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve PR metadata
+        id: pr
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let prNumber;
+
+            if (context.eventName === 'workflow_dispatch') {
+              prNumber = Number(context.payload.inputs.pr_number);
+            } else if (context.eventName === 'issue_comment') {
+              prNumber = context.payload.issue.number;
+              await github.rest.reactions.createForIssueComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: context.payload.comment.id,
+                content: 'rocket',
+              });
+            } else {
+              prNumber = context.payload.pull_request.number;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+
+            if (pr.state !== 'open') {
+              core.setFailed(`PR #${prNumber} is not open (state=${pr.state}).`);
+              return;
+            }
+
+            const repoFullName = `${context.repo.owner}/${context.repo.repo}`;
+            const sameRepo = pr.head.repo && pr.head.repo.full_name === repoFullName;
+
+            core.setOutput('number', String(prNumber));
+            core.setOutput('head_sha', pr.head.sha);
+            core.setOutput('short_sha', pr.head.sha.slice(0, 7));
+            core.setOutput('same_repo', sameRepo ? 'true' : 'false');
+
+      - name: Checkout trusted base branch (helpers & Dockerfile)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted
+
+      - name: Checkout PR head commit (application source)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ steps.pr.outputs.number }}/head
+          path: pr-src
+
+      - name: Prepare preview helpers
+        id: prepare
+        env:
+          SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p pr-src/preview_helpers
+          cp trusted/scripts/seed_preview.py pr-src/preview_helpers/seed_preview.py
+          cp trusted/docker/preview-entrypoint.sh pr-src/preview_helpers/preview-entrypoint.sh
+          echo "source_label=in-repo (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to docker.shlab.tech
+        uses: docker/login-action@v3
+        with:
+          registry: docker.shlab.tech
+          username: ${{ secrets.ALI_DOCKERHUB_USERNAME }}
+          password: ${{ secrets.ALI_DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push preview image to docker.shlab.tech
+        id: docker
+        uses: docker/build-push-action@v6
+        with:
+          context: pr-src
+          file: ${{ steps.pr.outputs.same_repo == 'true' && 'pr-src/docker/Dockerfile.preview' || 'trusted/docker/Dockerfile.preview' }}
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          push: true
+          build-args: |
+            FRONTEND_VERSION=pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.short_sha }}
+            PREVIEW_VERSION=pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.short_sha }}
+            PREVIEW_COMMIT=${{ steps.pr.outputs.head_sha }}
+          tags: |
+            docker.shlab.tech/public/labelu:pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.short_sha }}
+            docker.shlab.tech/public/labelu:pr-${{ steps.pr.outputs.number }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy preview to Render (free tier)
+        id: render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
+          RENDER_REGION: ${{ vars.RENDER_REGION || 'singapore' }}
+          RENDER_REGISTRY_CREDENTIAL_ID: ${{ secrets.RENDER_REGISTRY_CREDENTIAL_ID }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+          FRONTEND_SOURCE: ${{ steps.prepare.outputs.source_label }}
+        run: |
+          IMAGE_REF="docker.shlab.tech/public/labelu:pr-${PR_NUMBER}-${SHORT_SHA}"
+          python3 trusted/scripts/render_preview.py deploy \
+            --pr "$PR_NUMBER" \
+            --image "$IMAGE_REF" \
+            --region "$RENDER_REGION" \
+            --frontend-source "$FRONTEND_SOURCE" \
+            --wait-seconds 420
+
+      - name: Comment preview URL on PR
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+          PREVIEW_URL: ${{ steps.render.outputs.preview_url }}
+          FRONTEND_SOURCE: ${{ steps.prepare.outputs.source_label }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = Number(process.env.PR_NUMBER);
+            const shortSha = process.env.SHORT_SHA;
+            const previewUrl = process.env.PREVIEW_URL;
+            const frontendSource = process.env.FRONTEND_SOURCE;
+            const marker = '<!-- labelu-render-pr-preview -->';
+
+            const body = [
+              marker,
+              '### 🚀 LabelU PR Preview Ready (Render Free)',
+              '',
+              '| Item | Value |',
+              '| --- | --- |',
+              `| **Preview URL** | ${previewUrl} |`,
+              `| **API Docs (Swagger)** | ${previewUrl}/docs |`,
+              `| **Demo Account** | \`demo@example.com\` / \`Demo123456\` |`,
+              `| **Pre-seeded Tasks** | \`[Preview] Image Annotation Demo\` (4 samples), \`[Preview] Audio Annotation Demo\` (4 samples) |`,
+              `| **Commit** | \`${shortSha}\` |`,
+              `| **Frontend Bundle** | Built from PR \`frontend/\` (\`${frontendSource}\`) |`,
+              '',
+              '> **Note:** Hosted on Render Free tier — the container sleeps after 15 minutes of inactivity and takes ~40–60s to wake up on first visit. Ephemeral SQLite data resets cleanly on restart. Comment `/preview destroy` or close this PR to clean up.',
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body,
+              });
+            }
+
+  cleanup:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy') ||
+      (github.event_name == 'pull_request' &&
+        github.event.action == 'closed' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      ) ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+        (startsWith(github.event.comment.body, '/preview destroy') || startsWith(github.event.comment.body, '/preview clean'))
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acknowledge /preview destroy comment
+        if: github.event_name == 'issue_comment'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.reactions.createForIssueComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: context.payload.comment.id,
+              content: 'eyes',
+            });
+
+      - name: Checkout trusted base branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Destroy Render preview service
+        id: destroy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number }}
+        run: |
+          python3 scripts/render_preview.py destroy --pr "$PR_NUMBER"
+
+      - name: Update preview comment on PR
+        if: steps.destroy.outputs.destroyed == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = Number(process.env.PR_NUMBER);
+            const marker = '<!-- labelu-render-pr-preview -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: `${marker}\n### 🧹 LabelU PR Preview Destroyed\n\nThe temporary Render preview service for PR #${prNumber} has been deleted.`,
+              });
+            }
+
+  reap-closed-previews:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'reap')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Reap Render services for closed PRs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/render_preview.py reap --repo "${GITHUB_REPOSITORY}"

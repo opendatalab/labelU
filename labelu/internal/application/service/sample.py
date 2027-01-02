@@ -19,7 +19,11 @@ from labelu.internal.common.storage import (
     build_thumbnail_key,
     get_storage_backend,
 )
-from labelu.internal.application.service.access import assert_task_access, assert_owner
+from labelu.internal.application.service.access import (
+    assert_owner,
+    assert_task_access,
+    assert_task_attachments,
+)
 from labelu.internal.adapter.persistence import crud_attachment, crud_pre_annotation, crud_task
 from labelu.internal.adapter.persistence import crud_sample
 from labelu.internal.adapter.persistence import crud_export_job
@@ -73,6 +77,9 @@ async def create(
             )
 
         assert_task_access(task, current_user)
+
+        file_ids = [sample.file_id for sample in cmd if sample.file_id is not None]
+        assert_task_attachments(db=db, task_id=task_id, attachment_ids=file_ids)
 
         samples = [
             TaskSample(
@@ -236,6 +243,7 @@ async def list_by(
     size: int,
     sorting: Union[str, None],
     current_user: User,
+    filename: str | None = None,
 ) -> Tuple[List[SampleResponse], int]:
     if task_id is not None:
         task = crud_task.get(db=db, task_id=task_id)
@@ -249,9 +257,20 @@ async def list_by(
         page=page,
         size=size,
         sorting=sorting,
+        filename=filename,
     )
 
-    total = crud_sample.count(db=db, task_id=task_id)
+    total = crud_sample.count(db=db, task_id=task_id, filename=filename)
+
+    annotated_names = crud_pre_annotation.pre_annotated_sample_names(
+        db,
+        task_id,
+        [
+            sample.file.filename
+            for sample in samples
+            if sample.file is not None and sample.file.filename is not None
+        ],
+    )
 
     # response
     return [
@@ -261,7 +280,11 @@ async def list_by(
             state=sample.state,
             data=json.loads(sample.data),
             annotated_count=sample.annotated_count,
-            is_pre_annotated=is_sample_pre_annotated(db=db, task_id=task_id, sample_name=sample.file.filename if sample.file else None),
+            is_pre_annotated=(
+                sample.file is not None
+                and sample.file.filename is not None
+                and sample.file.filename in annotated_names
+            ),
             file=build_attachment_response(sample.file),
             created_at=sample.created_at,
             created_by=UserResp(
@@ -425,17 +448,20 @@ async def delete(
         # delete media
         samples = crud_sample.get_by_ids(db=db, sample_ids=sample_ids)
         # authorize: caller must have access to every sample's task
-        for task_id in {sample.task_id for sample in samples}:
+        authorized_task_ids = {sample.task_id for sample in samples}
+        for task_id in authorized_task_ids:
             task = crud_task.get(db=db, task_id=task_id)
             if task is not None:
                 assert_task_access(task, current_user)
         attachment_ids = [sample.file_id for sample in samples if sample.file_id]
-        attachments = crud_attachment.get_by_ids(db=db, attachment_ids=attachment_ids)
-        
         attachments = crud_attachment.get_by_ids(
             db=db, attachment_ids=attachment_ids
         )
         for attachment in attachments:
+            if attachment.task_id not in authorized_task_ids:
+                continue
+            if getattr(attachment, "data_source_id", None):
+                continue
             storage.delete(attachment.path)
             thumbnail_key = build_thumbnail_key(attachment.path)
             if storage.exists(thumbnail_key):

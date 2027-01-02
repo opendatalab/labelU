@@ -122,6 +122,12 @@ async def list_by(
     before: Union[int, None] = Query(default=None, gt=0),
     page: Union[int, None] = Query(default=None, ge=0),
     size: Union[int, None] = 100,
+    filename: str | None = Query(
+        default=None,
+        max_length=255,
+        description="Match a literal substring of the sample filename. "
+        "An empty value returns all samples.",
+    ),
     sort: Union[str, None] = Query(
         default=None,
         pattern=r"^(annotated_count|state|inner_id|updated_at):(desc|asc)"
@@ -132,7 +138,7 @@ async def list_by(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Get a annotation result.
+    List samples and the total number of matches before pagination.
     """
 
     if len([i for i in (after, before, page) if i != None]) != 1:
@@ -150,6 +156,7 @@ async def list_by(
         page=page,
         size=size,
         sorting=sort,
+        filename=filename,
         current_user=current_user,
     )
 
@@ -265,7 +272,9 @@ async def get_auto_label_job_status(
     db: Session = Depends(db_module.get_db),
     current_user: User = Depends(get_current_user),
 ):
-    data = auto_label_service.get_batch_job(db=db, task_id=task_id, job_id=job_id)
+    data = auto_label_service.get_batch_job(
+        db=db, task_id=task_id, job_id=job_id, current_user=current_user
+    )
     return OkResp[AutoLabelJobResponse](data=data)
 
 
@@ -365,7 +374,7 @@ async def get_export_status(
     """
 
     job = crud_export_job.get(db=db, job_id=job_id)
-    if not job:
+    if not job or job.task_id != task_id:
         raise LabelUException(
             code=ErrorCode.CODE_61000_NO_DATA,
             status_code=status.HTTP_404_NOT_FOUND,
@@ -413,7 +422,7 @@ async def download_export(
     """
 
     job = crud_export_job.get(db=db, job_id=job_id)
-    if not job or job.status != "COMPLETED":
+    if not job or job.task_id != task_id or job.status != "COMPLETED":
         raise LabelUException(
             code=ErrorCode.CODE_61000_NO_DATA,
             status_code=status.HTTP_404_NOT_FOUND,

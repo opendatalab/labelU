@@ -6,24 +6,22 @@
         简体中文 | <a href="./README.md" >English</a>
     </p>
 </article>
-    
-   
 </div>
 
 ## 产品介绍
 
-LabelU是一款综合性的数据标注平台，专为处理多模态数据而设计。该平台旨在通过提供丰富的标注工具和高效的工作流程，帮助用户更轻松地处理图像、视频和音频数据的标注任务，满足各种复杂的数据分析和模型训练需求。
+LabelU 是一款综合性的数据标注平台，专为处理多模态数据而设计。该平台旨在通过提供丰富的标注工具和高效的工作流程，帮助用户更轻松地处理图像、视频和音频数据的标注任务，满足各种复杂的数据分析和模型训练需求。
 
 ## 特色功能
 
 ### 多功能图像标注工具
-LabelU为图像标注提供了全面的工具集，包括2D框、语义分割、多段线、关键点等多种标注方式。这些工具能够灵活应对诸如目标检测、场景分析、图像识别、机器翻译等各种图像处理任务，帮助用户高效完成图像的标识、注释和分析。
+LabelU 为图像标注提供了全面的工具集，包括 2D 框、语义分割、多段线、关键点等多种标注方式。这些工具能够灵活应对诸如目标检测、场景分析、图像识别、机器翻译等各种图像处理任务，帮助用户高效完成图像的标识、注释和分析。
 
 ### 强大的视频标注功能
-视频标注方面，LabelU展现了强大的处理能力，支持视频分割、视频分类以及视频信息提取等功能。非常适合应用于视频检索、视频摘要、行为识别等任务，使用户能够轻松处理长时段视频，精准提取关键信息，支持复杂场景分析，为后续的模型训练提供高质量的标注数据。
+视频标注方面，LabelU 展现了强大的处理能力，支持视频分割、视频分类以及视频信息提取等功能。非常适合应用于视频检索、视频摘要、行为识别等任务，使用户能够轻松处理长时段视频，精准提取关键信息，支持复杂场景分析，为后续的模型训练提供高质量的标注数据。
 
 ### 高效的音频标注工具
-音频标注工具是LabelU的另一大特色。该工具具备高效、精准的音频分析能力，支持音频分割、音频分类和音频信息提取。通过将复杂的声音信息直观化展示，LabelU简化了音频数据的处理流程，助力更准确的模型开发。
+音频标注工具是 LabelU 的另一大特色。该工具具备高效、精准的音频分析能力，支持音频分割、音频分类和音频信息提取。通过将复杂的声音信息直观化展示，LabelU 简化了音频数据的处理流程，助力更准确的模型开发。
 
 ### 人工智能辅助标注
 LabelU 支持预标注数据的一键载入，用户可以根据实际需要对其进行细化和调整。这一特性提高了标注的效率和准确性。
@@ -49,9 +47,26 @@ https://github.com/user-attachments/assets/0fa5bc39-20ba-46b6-9839-379a49f692cf
 
 ## 特性
 
-- 简易，提供多种图像标注工具，通过简单可视化配置即可标注。
-- 灵活，多种工具可自由组合使用，满足大部分图像，视频，音频的标注需求。
-- 通用，支持导出多种数据格式，包括 JSON，COCO，MASK。
+- 简易：提供多种图像标注工具，通过简单可视化配置即可标注。
+- 灵活：多种工具可自由组合使用，满足大部分图像、视频、音频的标注需求。
+- 通用：支持导出多种数据格式，包括 JSON、COCO、MASK。
+
+## 仓库架构
+
+LabelU 采用前后端一体化的单仓库结构，统一维护 Python 后端与 React 前端 Web 应用：
+
+```text
+labelU/
+├── labelu/                  # FastAPI 后端服务、SQLite/MySQL 存储及静态资源托管
+├── frontend/                # LabelU Web 前端应用（React + Vite + pnpm，消费 @labelu/* SDK）
+│   └── src/locales/         # 应用级中英文文案（启动时自动合并到 @labelu/i18n）
+├── model_server/            # AI 自动标注参考模型服务（Florence-2、GroundingDINO+SAM、SAM 3）
+├── docker/                  # PR 预览环境多阶段 Dockerfile 与启动脚本
+├── Dockerfile               # 独立多阶段 Docker 构建文件（同时构建前端与后端）
+└── .github/workflows/       # 统一发布、Render PR 预览与 @labelu/* SDK 同步工作流
+```
+
+可复用的 React 标注组件 SDK（`@labelu/*` npm 包）与在线组件 Playground 维护在 **[opendatalab/labelU-Kit](https://github.com/opendatalab/labelU-Kit)**（[在线体验 Playground](https://opendatalab.github.io/labelU-Kit/)）。
 
 ## 快速开始
 
@@ -67,7 +82,7 @@ https://github.com/user-attachments/assets/0fa5bc39-20ba-46b6-9839-379a49f692cf
 
 1. 安装 [Miniconda](https://docs.conda.io/en/latest/miniconda.html)，选择对应的操作系统类型并下载安装。
 
-> **注：** 如果你的系统是 MacOS intel 芯片，请安装 [intel x86_64 版本的 Miniconda](https://repo.anaconda.com/miniconda/)。
+> **注：** 如果你的系统是 macOS Intel 芯片，请安装 [Intel x86_64 版本的 Miniconda](https://repo.anaconda.com/miniconda/)。
 
 2. 安装完毕后，在终端运行以下命令（过程中的提示选择默认 `y` 即可）：
 
@@ -85,48 +100,57 @@ conda activate labelu
 
 4. 安装 LabelU：
 
-安装基础版本（使用SQLite）
+安装基础版本（使用 SQLite）：
+
 ```bash
 pip install labelu
 ```
 
-> 安装测试版本：`pip install labelu==<测试版本号>`
+> 安装指定版本：`pip install labelu==<版本号>`
 
 或安装带 `mysqlclient` 的版本：
 
 ```bash
 pip install labelu[mysql]
 
-# 或手动安装mysqlclient
+# 或手动安装 mysqlclient
 # pip install labelu mysqlclient
 ```
 
-1. 运行：
+5. 运行：
 
 ```bash
 labelu
 ```
 
-> 如果从 1.x 版本升级，同时需要使用 MySQL 数据库，请运行以下命令从 内置的 SQLite 数据库迁移数据到 MySQL 数据库：
+> 如果从 1.x 版本升级，同时需要使用 MySQL 数据库，请运行以下命令从内置的 SQLite 数据库迁移数据到 MySQL 数据库：
 
 ```bash
 DATABASE_URL=mysql://<username>:<password>@<host>/<your dbname> labelu migrate_to_mysql
 ```
 
-1. 打开浏览器，访问 [http://localhost:8000/](http://localhost:8000/) 。
+6. 打开浏览器，访问 [http://localhost:8000/](http://localhost:8000/) 。
+
+### Docker 部署
+
+使用根目录的多阶段 `Dockerfile` 一键构建前后端镜像并启动：
+
+```bash
+docker build -t labelu .
+docker run -p 8000:8000 -e MEDIA_HOST=http://localhost:8000 labelu
+```
 
 ### 本地开发
 
-```bash
-# 安装 uv
-# https://docs.astral.sh/uv/getting-started/installation/
+前置环境：**Python >= 3.11** 与 [uv](https://docs.astral.sh/uv/getting-started/installation/)，以及 **Node.js 22** 与 **pnpm 9**。
 
+```bash
 # 克隆项目
 git clone https://github.com/opendatalab/labelU.git
 cd labelU
 
-# 创建虚拟环境并安装所有依赖包 (Python >= 3.11)
-uv sync
+# 创建虚拟环境并安装后端及测试依赖
+uv sync --frozen --group test
 
 # 复制环境变量示例文件并根据实际情况修改
 cp .env.example .env
@@ -134,13 +158,41 @@ cp .env.example .env
 #   PASSWORD_SECRET_KEY  - JWT 密钥，可通过以下命令生成：openssl rand -hex 32
 #   MEDIA_HOST           - 媒体服务器地址（默认：http://localhost:8000）
 #   DATABASE_URL         - 数据库连接地址（默认：sqlite:///data/labelu.sqlite）
+```
 
-# 从 LabelU-kit 下载前端资源
-sh ./scripts/resolve_frontend.sh true
+**方式一：前后端热更新联调（推荐用于前端开发）**
 
-# 启动labelu, 默认访问地址: http://localhost:8000
+```bash
+# 终端 1：在 8002 端口启动后端（与 frontend/vite.config.ts 代理配置一致）
+uv run uvicorn labelu.main:app --reload --port 8002
+
+# 终端 2：启动 Vite 前端开发服务器，访问 http://localhost:3004
+cd frontend
+pnpm install --frozen-lockfile
+pnpm start
+```
+
+**方式二：单服务完整构建（将前端产物嵌入 `labelu/internal/statics/`）**
+
+```bash
+# 构建前端并复制静态资源到后端目录
+cd frontend
+pnpm install --frozen-lockfile
+pnpm build
+cp -R dist/* ../labelu/internal/statics/
+cd ..
+
+# 启动 LabelU，默认访问地址: http://localhost:8000
 uv run uvicorn labelu.main:app --reload
 ```
+
+**运行后端测试：**
+
+```bash
+uv run --frozen --group test pytest
+```
+
+关于前端目录说明（含 `frontend/src/locales/` 应用级国际化、`@labelu/*` SDK 升级）、Render PR 预览环境以及发布与依赖同步流程，请查看 **[`CONTRIBUTING_zh-CN.md`](./CONTRIBUTING_zh-CN.md)** 和 **[`frontend/README.md`](./frontend/README.md)**。
 
 ## 快速上手
 
@@ -154,9 +206,17 @@ uv run uvicorn labelu.main:app --reload
 
 - [格式说明](https://opendatalab.github.io/labelU/#/schema)
 
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request！请查阅 [`CONTRIBUTING_zh-CN.md`](./CONTRIBUTING_zh-CN.md)（[English Guide](./CONTRIBUTING.md)）了解：
+
+- 前后端本地开发、测试与应用级 i18n 规范
+- Render PR 预览环境（自动部署 `https://labelu-pr-<number>.onrender.com`，Fork PR 支持 `/preview` 指令）
+- 单仓库发布（`release.yml`）、`@labelu/*` SDK 自动同步（`sync-kit-deps.yml` 与 Dependabot）以及 `online` 分支说明
+
 ## 技术交流
 
-欢迎加入 Opendatalab 官方微信群！
+欢迎加入 OpenDataLab 官方微信群！
 
 <p align="center">
   <img width="400" height="400" alt="20260228-175257" src="https://github.com/user-attachments/assets/8c2a5c23-1a09-4548-b2be-23e75cbc9530" />
@@ -164,9 +224,9 @@ uv run uvicorn labelu.main:app --reload
 
 ## 友情链接
 
-- [LabelU-kit](https://github.com/opendatalab/labelU-Kit) Web 前端标注套件（LabelU基于此套件开发）
-- [LabelLLM](https://github.com/opendatalab/LabelLLM) 开源LLM对话标注平台
-- [Miner U](https://github.com/opendatalab/MinerU) 一站式高质量数据提取工具
+- [LabelU-Kit](https://github.com/opendatalab/labelU-Kit) — 可复用的 React 标注套件 SDK（`@labelu/*`）与 [在线 Playground](https://opendatalab.github.io/labelU-Kit/)
+- [LabelLLM](https://github.com/opendatalab/LabelLLM) — 开源 LLM 对话标注平台
+- [MinerU](https://github.com/opendatalab/MinerU) — 一站式高质量数据提取工具
 
 ## 开源许可证
 

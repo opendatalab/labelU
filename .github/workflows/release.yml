@@ -5,26 +5,37 @@ on:
     inputs:
       changelog:
         type: string
-        description: 'The frontend changelog'
-        required: true
+        description: 'Optional extra changelog notes'
+        required: false
+        default: ''
 
   push:
     branches:
       - 'main'
       - 'alpha'
+
+concurrency:
+  group: labelu-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
       NEXT_VERSION: ${{ steps.dry-run.outputs.NEXT_VERSION }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           submodules: recursive
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.14.0
+          node-version: '22'
 
       - name: Semantic Release dry-run
         id: dry-run
@@ -34,58 +45,51 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  release:
+  build:
     needs: prepare
     if: ${{ needs.prepare.outputs.NEXT_VERSION != '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: [3.11]
-        os: [ubuntu-24.04]
-        node-version: [22.14.0]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Get next version
-        id: get-next-version
+      - name: Set next version
         run: |
-          echo "NEXT_VERSION=$(echo "${{ needs.prepare.outputs.NEXT_VERSION }}")" >> $GITHUB_ENV
+          echo "NEXT_VERSION=${{ needs.prepare.outputs.NEXT_VERSION }}" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-python@v4
+      - uses: pnpm/action-setup@v4
         with:
-          python-version: ${{ matrix.python-version }}
+          version: 9
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Download frontend
+      - name: Build frontend
+        working-directory: frontend
         env:
-          CURRENT_BRANCH: ${{ github.ref_name }}
+          FRONTEND_VERSION: ${{ needs.prepare.outputs.NEXT_VERSION }}
         run: |
-          sh ./scripts/resolve_frontend.sh true
+          pnpm install --frozen-lockfile
+          pnpm build
+          node ./scripts/inject_frontend_info.js "${FRONTEND_VERSION}"
 
-        # ====================== release ======================
-
-      - name: Set release pip url
-        if: ${{ github.ref_name == 'main' || github.ref_name == 'alpha' }}
-        env:
-          NEXT_VERSION: ${{ env.NEXT_VERSION }}
+      - name: Copy frontend dist to labelu/internal/statics
         run: |
-          echo "PYPI_URL=https://pypi.org/project/labelu/${{ env.NEXT_VERSION }}" >> $GITHUB_ENV
-
-      - name: Show pypi url
-        run: |
-          echo $PYPI_URL
+          mkdir -p labelu/internal/statics
+          cp -R frontend/dist/. labelu/internal/statics/
 
       - name: Inject backend info into frontend
         env:
-          NEXT_VERSION: ${{ env.NEXT_VERSION }}
+          NEXT_VERSION: ${{ needs.prepare.outputs.NEXT_VERSION }}
         run: |
           python3 << 'PYEOF'
-          import json, datetime, os, tomllib
+          import datetime, json, os, tomllib
 
           with open('pyproject.toml', 'rb') as f:
               cfg = tomllib.load(f)
@@ -94,28 +98,36 @@ jobs:
           info = {
               'version': os.environ['NEXT_VERSION'],
               'name': name,
-              'build_time': datetime.datetime.utcnow().isoformat() + 'Z',
+              'build_time': datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z'),
               'commit': os.environ.get('GITHUB_SHA', ''),
           }
 
           js = '(function () {\n  window.__backend = ' + json.dumps(info, indent=2) + ';\n})();\n'
 
-          with open('labelu/internal/statics/backend_version.js', 'w') as f:
+          with open('labelu/internal/statics/backend_version.js', 'w', encoding='utf-8') as f:
               f.write(js)
 
           print('Update backend_version.js success!')
           PYEOF
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
       - name: Install dependencies
         run: uv sync --frozen --group test
 
       - name: Run tests
-        run: uv run --group test pytest --cov=./ --cov-report=xml
+        run: uv run --frozen --group test pytest --cov=./ --cov-report=xml
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v3
+        continue-on-error: true
+        uses: codecov/codecov-action@v4
         with:
-          token: ${{ secrets.CODECOV_TOKEN }} # not required for public repos
+          token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
           verbose: true
 
@@ -124,14 +136,104 @@ jobs:
           sed -i "s/^version[ ]*=.*/version = '${NEXT_VERSION}'/" pyproject.toml
           sed -i "s/^version[ ]*=.*/version='${NEXT_VERSION}'/" labelu/version.py
 
-      - name: Publish to PyPi
-        # main or alpha
-        if: ${{ github.ref_name == 'main' || github.ref_name == 'alpha' }}
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+      - name: Build Python sdist and wheel
         run: |
           uv build
-          uv publish --check-url https://pypi.org/simple/
+          python3 - << 'PYEOF'
+          import glob, tarfile, zipfile
+
+          wheels = glob.glob('dist/*.whl')
+          sdists = glob.glob('dist/*.tar.gz')
+          assert wheels, 'No wheel built in dist/'
+          assert sdists, 'No sdist built in dist/'
+
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+              for required in (
+                  'labelu/internal/statics/index.html',
+                  'labelu/internal/statics/frontend_version.js',
+                  'labelu/internal/statics/backend_version.js',
+              ):
+                  assert required in names, f'{required} missing from wheel {wheels[0]}'
+
+          with tarfile.open(sdists[0], 'r:gz') as tf:
+              names = tf.getnames()
+              assert any(n.endswith('/labelu/internal/statics/index.html') for n in names), (
+                  f'labelu/internal/statics/index.html missing from sdist {sdists[0]}'
+              )
+
+          print(f'Verified frontend statics bundled in {wheels[0]} and {sdists[0]}')
+          PYEOF
+
+      - name: Upload Python distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+          retention-days: 1
+
+  publish-pypi:
+    needs: [prepare, build]
+    if: ${{ needs.prepare.outputs.NEXT_VERSION != '' && (github.ref_name == 'main' || github.ref_name == 'alpha') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Download Python distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish to PyPI via OIDC Trusted Publishing
+        id: publish-oidc
+        continue-on-error: true
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+      - name: Publish to PyPI via PYPI_TOKEN fallback
+        if: ${{ steps.publish-oidc.outcome == 'failure' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist/
+          attestations: false
+          skip-existing: true
+
+  release:
+    needs: [prepare, publish-pypi]
+    if: ${{ needs.prepare.outputs.NEXT_VERSION != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download Python distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Set release metadata
+        run: |
+          echo "NEXT_VERSION=${{ needs.prepare.outputs.NEXT_VERSION }}" >> "$GITHUB_ENV"
+          echo "PYPI_URL=https://pypi.org/project/labelu/${{ needs.prepare.outputs.NEXT_VERSION }}" >> "$GITHUB_ENV"
+
+      - name: Manage version
+        run: |
+          sed -i "s/^version[ ]*=.*/version = '${NEXT_VERSION}'/" pyproject.toml
+          sed -i "s/^version[ ]*=.*/version='${NEXT_VERSION}'/" labelu/version.py
 
       - name: Semantic Release
         run: |
@@ -140,9 +242,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # ====================== post release ======================
-      
       - name: Send release notification
+        continue-on-error: true
         env:
           CHANGELOG: ${{ github.event.inputs.changelog != '' && format('## Frontend changelog👇🏻 \n\n{0}\n\n\n', github.event.inputs.changelog) || '' }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
@@ -151,4 +252,3 @@ jobs:
           PYPI_URL: ${{ env.PYPI_URL }}
         run: |
           node ./scripts/release-notification.js
-          

@@ -31,7 +31,9 @@ MANIFEST
 .vscode
 node_modules
 test.db
-frontend/*
+*.tsbuildinfo
+labelu/internal/statics/*
+!labelu/internal/statics/__init__.py
 
 # PyInstaller
 #  Usually these files are written by a python script from a template

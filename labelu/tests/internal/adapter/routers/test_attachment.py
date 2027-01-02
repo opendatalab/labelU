@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 from fastapi.testclient import TestClient
@@ -43,7 +44,7 @@ class TestClassTaskAttachmentRouter:
         json = png_res.json()
         assert png_res.status_code == 201
         
-        parts = json["data"]["url"].split("/")[-3:]
+        parts = urlsplit(json["data"]["url"]).path.split("/")[-3:]
         assert Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
         parts[-1] = "test-thumbnail.png"
         assert Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
@@ -60,7 +61,7 @@ class TestClassTaskAttachmentRouter:
         json = jsonl_res.json()
         assert jsonl_res.status_code == 201
         
-        parts = json["data"]["url"].split("/")[-3:]
+        parts = urlsplit(json["data"]["url"]).path.split("/")[-3:]
         assert Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
         
     def test_file_exists(
@@ -92,6 +93,9 @@ class TestClassTaskAttachmentRouter:
     ) -> None:
 
         # prepare data
+        current_user = crud_user.get_user_by_username(
+            db=db, username="test@example.com"
+        )
         with begin_transaction(db):
             task = crud_task.create(
                 db=db,
@@ -102,6 +106,8 @@ class TestClassTaskAttachmentRouter:
                     config="config",
                     media_type="IMAGE",
                     status="FINISHED",
+                    created_by=current_user.id,
+                    updated_by=current_user.id,
                 ),
             )
 
@@ -146,7 +152,7 @@ class TestClassTaskAttachmentRouter:
         json = new_res.json()
         assert new_res.status_code == 201
 
-        parts = json["data"]["url"].split("/")[-3:]
+        parts = urlsplit(json["data"]["url"]).path.split("/")[-3:]
         assert Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
         parts[-1] = parts[-1][:8] + "-test-thumbnail.txt"
         assert not Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
@@ -443,7 +449,7 @@ class TestClassTaskAttachmentRouter:
         assert res.status_code == 201
         assert f"upload/{task_id}/" in res.json()["data"]["url"]
         # the stored key stays within the media root
-        parts = res.json()["data"]["url"].split("/attachment/")[-1]
+        parts = urlsplit(res.json()["data"]["url"]).path.split("/attachment/")[-1]
         assert Path(settings.MEDIA_ROOT).joinpath(parts).resolve().is_relative_to(
             Path(settings.MEDIA_ROOT).resolve()
         )
@@ -484,7 +490,7 @@ class TestClassTaskAttachmentRouter:
         assert "test_file_with_hash.txt" == json["data"]["filename"]
         
         # 验证文件实际存在于文件系统
-        parts = json["data"]["url"].split("/")[-3:]
+        parts = urlsplit(json["data"]["url"]).path.split("/")[-3:]
         assert Path(f"{settings.MEDIA_ROOT}").joinpath("/".join(parts)).exists()
 
 

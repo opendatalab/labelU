@@ -1,0 +1,12 @@
+{
+  "searchFilenamePlaceholder": "Search by filename",
+  "filenameSearchAction": "Search",
+  "filenameSearchReset": "Reset",
+  "filenameFilterLabel": "Filename filter:",
+  "filenameFilterMatchCount": "{{count}} matching",
+  "clearSearch": "Clear filter",
+  "noMatchingSamples": "No samples matching \"{{filename}}\"",
+  "batchDelete": "Batch delete",
+  "batchDeleteConfirm": "Are you sure you want to delete the {{total}} selected file(s)?",
+  "filesDeleted": "Successfully deleted {{total}} file(s)"
+}

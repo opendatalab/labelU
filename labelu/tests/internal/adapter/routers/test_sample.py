@@ -5,8 +5,10 @@ from labelu.internal.common.config import settings
 from labelu.internal.common.db import begin_transaction
 from labelu.internal.adapter.persistence import crud_user
 from labelu.internal.adapter.persistence import crud_task
+from labelu.internal.adapter.persistence import crud_attachment
 from labelu.internal.adapter.persistence import crud_sample
 from labelu.internal.adapter.persistence import crud_export_job
+from labelu.internal.domain.models.attachment import TaskAttachment
 from labelu.internal.domain.models.task import Task
 from labelu.internal.domain.models.sample import TaskSample
 
@@ -31,7 +33,18 @@ class TestClassTaskSampleRouter:
                     updated_by=current_user.id,
                 ),
             )
-        data = [{"file_id": 1, "data": {}}]
+            attachment = crud_attachment.create(
+                db=db,
+                attachment=TaskAttachment(
+                    path=f"upload/{task.id}/sample.png",
+                    url=f"{settings.API_V1_STR}/tasks/attachment/upload/{task.id}/sample.png",
+                    filename="sample.png",
+                    task_id=task.id,
+                    created_by=current_user.id,
+                    updated_by=current_user.id,
+                ),
+            )
+        data = [{"file_id": attachment.id, "data": {}}]
 
         # run
         r = client.post(
@@ -68,7 +81,18 @@ class TestClassTaskSampleRouter:
                     status="CONFIGURED",
                 ),
             )
-        data = [{"file_id": 1, "data": {}}]
+            attachment = crud_attachment.create(
+                db=db,
+                attachment=TaskAttachment(
+                    path=f"upload/{task.id}/sample2.png",
+                    url=f"{settings.API_V1_STR}/tasks/attachment/upload/{task.id}/sample2.png",
+                    filename="sample2.png",
+                    task_id=task.id,
+                    created_by=current_user.id,
+                    updated_by=current_user.id,
+                ),
+            )
+        data = [{"file_id": attachment.id, "data": {}}]
 
         # run
         r = client.post(
@@ -152,6 +176,61 @@ class TestClassTaskSampleRouter:
         assert len(json["data"]) == 10
         assert json["data"][0]["id"] == 1
         assert json["meta_data"]["total"] == 14
+
+    def test_search_sample_filenames(
+        self, client: TestClient, testuser_token_headers: dict, db: Session
+    ) -> None:
+        owner = crud_user.get_user_by_username(db=db, username="test@example.com")
+        with begin_transaction(db):
+            task = Task(name="first", created_by=owner.id)
+            other = Task(name="other", created_by=owner.id)
+            db.add_all([task, other])
+            db.flush()
+
+            def add_sample(task_id, number, name):
+                sample = TaskSample(
+                    task_id=task_id,
+                    inner_id=number,
+                    created_by=owner.id,
+                    data="{}",
+                    file=TaskAttachment(filename=name, path=name, task_id=task_id),
+                )
+                db.add(sample)
+                db.flush()
+                return sample.id
+
+            first = add_sample(task.id, 1, "录音_50%A.wav")
+            add_sample(task.id, 2, "录音X500A.wav")
+            last = add_sample(task.id, 3, "录音_50%b.wav")
+            deleted = add_sample(task.id, 4, "录音_50%c.wav")
+            add_sample(other.id, 1, "录音_50%d.wav")
+            crud_sample.delete(db=db, sample_ids=[deleted])
+
+        def search(**params):
+            response = client.get(
+                f"{settings.API_V1_STR}/tasks/{task.id}/samples",
+                headers=testuser_token_headers,
+                params={"filename": "录音_50%", "sort": "inner_id:desc", **params},
+            )
+            assert response.status_code == 200
+            body = response.json()
+            return [row["id"] for row in body["data"]], body["meta_data"]["total"]
+
+        assert search(page=0, size=1) == ([last], 2)
+        assert search(page=1, size=1) == ([first], 2)
+        assert search(after=last) == ([first], 2)
+        assert search(before=first) == ([last], 2)
+        assert search(page=0, filename="a.WAV")[1] == 2
+        assert search(page=0, filename="missing") == ([], 0)
+        assert search(page=0, filename="")[1] == 3
+        assert search(page=0, filename="a" * 255) == ([], 0)
+
+        too_long = client.get(
+            f"{settings.API_V1_STR}/tasks/{task.id}/samples",
+            headers=testuser_token_headers,
+            params={"page": 0, "filename": "a" * 256},
+        )
+        assert too_long.status_code == 422
 
     def test_sample_list_by_before(
         self, client: TestClient, testuser_token_headers: dict, db: Session

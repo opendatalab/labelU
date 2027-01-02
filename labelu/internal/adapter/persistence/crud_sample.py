@@ -3,9 +3,10 @@ from typing import Any, Dict, List, Union
 
 
 from sqlalchemy import and_, case, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from fastapi.encoders import jsonable_encoder
 
+from labelu.internal.domain.models.attachment import TaskAttachment
 from labelu.internal.domain.models.sample import SampleState
 from labelu.internal.domain.models.sample import TaskSample
 
@@ -37,6 +38,19 @@ def _build_keyset_predicate(sort_keys, anchor_values, is_before: bool):
     return or_(*branches) if branches else None
 
 
+def _sample_filters(task_id: int | None, filename: str | None):
+    filters = [TaskSample.deleted_at.is_(None)]
+    if task_id is not None:
+        filters.append(TaskSample.task_id == task_id)
+    if filename:
+        filters.append(
+            TaskSample.file.has(
+                TaskAttachment.filename.icontains(filename, autoescape=True)
+            )
+        )
+    return filters
+
+
 def list_by(
     db: Session,
     task_id: Union[int, None],
@@ -45,12 +59,9 @@ def list_by(
     page: Union[int, None],
     size: int,
     sorting: Union[str, None],
+    filename: str | None = None,
 ) -> List[TaskSample]:
-
-    # query filter
-    query_filter = [TaskSample.deleted_at == None]
-    if task_id:
-        query_filter.append(TaskSample.task_id == task_id)
+    query_filter = _sample_filters(task_id, filename)
 
     # case when for state enum
     whens = {state.value: index for index, state in enumerate(SampleState)}
@@ -105,7 +116,11 @@ def list_by(
         if after:
             query_filter.append(TaskSample.id > after)
 
-    query = db.query(TaskSample).filter(*query_filter)
+    query = db.query(TaskSample).options(
+        joinedload(TaskSample.file),
+        joinedload(TaskSample.owner),
+        selectinload(TaskSample.updaters),
+    ).filter(*query_filter)
 
     for _, order_target, direction in parsed_sorts:
         effective_asc = (direction == "asc") if not before else (direction == "desc")
@@ -184,11 +199,8 @@ def delete(db: Session, sample_ids: List[int]) -> None:
         )
 
 
-def count(db: Session, task_id: int) -> int:
-    query_filter = [TaskSample.deleted_at == None]
-    if task_id:
-        query_filter.append(TaskSample.task_id == task_id)
-    return db.query(TaskSample).filter(*query_filter).count()
+def count(db: Session, task_id: int | None, filename: str | None = None) -> int:
+    return db.query(TaskSample).filter(*_sample_filters(task_id, filename)).count()
 
 
 def statics(

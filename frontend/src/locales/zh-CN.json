@@ -1,0 +1,12 @@
+{
+  "searchFilenamePlaceholder": "按文件名搜索",
+  "filenameSearchAction": "搜索",
+  "filenameSearchReset": "重置",
+  "filenameFilterLabel": "文件名筛选：",
+  "filenameFilterMatchCount": "共 {{count}} 条匹配",
+  "clearSearch": "清除筛选",
+  "noMatchingSamples": "未找到文件名包含「{{filename}}」的样本",
+  "batchDelete": "批量删除",
+  "batchDeleteConfirm": "确定删除选中的 {{total}} 个文件？",
+  "filesDeleted": "成功删除 {{total}} 个文件"
+}
