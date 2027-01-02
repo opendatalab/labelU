@@ -1,4 +1,10 @@
 {
+  "bulkLabelImport": "批量导入标签",
+  "bulkLabelHint": "每行粘贴一个标签，或从表格粘贴用制表符分隔的名称和值两列。单列内容会同时作为名称和值。已有标签将保留。",
+  "bulkLabelPlaceholder": "公交车\tbus\n行人\n交通标志\ttraffic_sign",
+  "bulkLabelAppend": "添加 {{count}} 个标签",
+  "bulkLabelInvalidLine": "第 {{line}} 行格式有误，请填写一列名称或两列名称和值。",
+  "bulkLabelDuplicate": "第 {{line}} 行的值“{{value}}”重复。",
   "searchFilenamePlaceholder": "按文件名搜索",
   "filenameSearchAction": "搜索",
   "filenameSearchReset": "重置",
