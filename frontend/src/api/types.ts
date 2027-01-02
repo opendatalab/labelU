@@ -108,6 +108,9 @@ export interface AutoLabelCommand {
   template_id?: number | null;
   prompt?: string | null;
   filter_by_labels?: boolean;
+  box_threshold?: number | null;
+  text_threshold?: number | null;
+  epsilon?: number | null;
 }
 
 export interface AutoLabelResponse {
@@ -122,18 +125,77 @@ export interface AutoLabelResponse {
   warning_message?: string | null;
 }
 
+export interface InteractivePoint {
+  x: number;
+  y: number;
+  label: 0 | 1;
+}
+
+export interface InteractiveBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export type InteractiveToolName = 'polygonTool' | 'rectTool';
+
+export interface InteractiveAutoLabelCommand {
+  points: InteractivePoint[];
+  box?: InteractiveBox | null;
+  tool?: InteractiveToolName;
+  label?: string | null;
+  epsilon?: number;
+}
+
+export interface InteractiveAutoLabelResultItem {
+  id: string;
+  toolName: InteractiveToolName | string;
+  label?: string | null;
+  result: {
+    type?: string;
+    points?: { x: number; y: number }[];
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+  };
+  score?: number | null;
+}
+
+export interface InteractiveAutoLabelResponse {
+  task_id: number;
+  sample_id: number;
+  provider: string;
+  model?: string | null;
+  latency_ms?: number | null;
+  results: InteractiveAutoLabelResultItem[];
+  warning_message?: string | null;
+}
+
+export interface OkRespInteractiveAutoLabelResponse {
+  data: InteractiveAutoLabelResponse;
+}
+
 export interface BatchAutoLabelCommand {
   filter_by_labels?: boolean;
+  sample_ids?: number[] | null;
+  overwrite?: boolean;
+  prompt?: string | null;
+  box_threshold?: number | null;
+  text_threshold?: number | null;
+  epsilon?: number | null;
 }
 
 export interface AutoLabelJobResponse {
   id: number;
   task_id: number;
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  status: 'PENDING' | 'PROCESSING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   sample_count: number;
   processed_count: number;
   success_count: number;
   failed_count: number;
+  failed_sample_ids?: number[];
   error_message?: string | null;
   created_at?: string | null;
 }

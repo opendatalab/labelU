@@ -14,7 +14,13 @@ import type { ToolName } from '@labelu/image';
 import type { ILabel } from '@labelu/interface';
 import { useTranslation } from '@labelu/i18n';
 
-import { MediaType, SampleState, type SampleResponse } from '@/api/types';
+import {
+  MediaType,
+  SampleState,
+  type InteractiveAutoLabelResultItem,
+  type InteractiveToolName,
+  type SampleResponse,
+} from '@/api/types';
 import { useScrollFetch } from '@/hooks/useScrollFetch';
 import type { getSample } from '@/api/services/samples';
 import { getSamples } from '@/api/services/samples';
@@ -25,9 +31,11 @@ import { convertImageConfig } from '@/utils/convertImageConfig';
 import { convertImageAnnotations, convertImageSample } from '@/utils/convertImageSample';
 import { TOOL_NAME } from '@/constants/toolName';
 import useMe from '@/hooks/useMe';
+import { loadAiSettings, saveAiSettings, type AiAutoLabelSettings } from '@/utils/aiSettings';
 
 import SlideLoader from './components/slideLoader';
 import AnnotationRightCorner from './components/annotationRightCorner';
+import SmartSelectOverlay, { type SmartSelectLabelOption } from './components/smartSelectOverlay';
 import AnnotationContext from './annotation.context';
 import { LoadingWrapper, Wrapper } from './style';
 import useSampleWs from '../../hooks/useSampleWs';
@@ -105,12 +113,19 @@ const AnnotationPage = () => {
   } | null>(null);
   const [committedSampleId, setCommittedSampleId] = useState<number | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [aiSettings, setAiSettings] = useState<AiAutoLabelSettings>(() => loadAiSettings());
+  const [smartSelectActive, setSmartSelectActive] = useState(false);
+  const [imageEngine, setImageEngine] = useState<any>(null);
   const baselineSnapshotRef = useRef<string | null>(null);
   const isHydratedRef = useRef<boolean>(false);
   const isAutoLabelAppliedRef = useRef<boolean>(false);
   const dirtyCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imageEngineCleanupRef = useRef<(() => void) | null>(null);
   const baselineRafRef = useRef<number | null>(null);
+
+  const handleChangeAiSettings = useCallback((partial: Partial<AiAutoLabelSettings>) => {
+    setAiSettings((prev) => saveAiSettings({ ...prev, ...partial }));
+  }, []);
 
   const cancelPendingBaselineRaf = useCallback(() => {
     if (baselineRafRef.current !== null) {
@@ -169,6 +184,8 @@ const AnnotationPage = () => {
 
   const handleImageLoad = useCallback(
     (engine: any) => {
+      setImageEngine(engine ?? null);
+
       if (imageEngineCleanupRef.current) {
         imageEngineCleanupRef.current();
         imageEngineCleanupRef.current = null;
@@ -435,6 +452,128 @@ const AnnotationPage = () => {
 
   const preAnnotationModel = preAnnotationMeta?.model ? String(preAnnotationMeta.model) : null;
 
+  const { smartSelectTools, smartSelectLabelsByTool } = useMemo(() => {
+    const tools: InteractiveToolName[] = [];
+    const labelsByTool: Partial<Record<InteractiveToolName, SmartSelectLabelOption[]>> = {};
+
+    if (task?.media_type !== MediaType.IMAGE || !taskConfig?.tools) {
+      return { smartSelectTools: tools, smartSelectLabelsByTool: labelsByTool };
+    }
+
+    const commonLabels = (taskConfig.attributes ?? []).map((attr: any) => ({
+      label: attr.key || attr.value,
+      value: attr.value || attr.key,
+      color: attr.color,
+    }));
+
+    const order: InteractiveToolName[] = ['polygonTool', 'rectTool'];
+    for (const toolName of order) {
+      const toolCfg = taskConfig.tools.find((item: any) => item.tool === toolName);
+      if (!toolCfg) {
+        continue;
+      }
+      const specificLabels = (toolCfg.config?.attributes ?? []).map((attr: any) => ({
+        label: attr.key || attr.value,
+        value: attr.value || attr.key,
+        color: attr.color,
+      }));
+      const merged = [...commonLabels, ...specificLabels].filter((item) => item.value);
+      tools.push(toolName);
+      labelsByTool[toolName] = merged;
+    }
+
+    return { smartSelectTools: tools, smartSelectLabelsByTool: labelsByTool };
+  }, [task?.media_type, taskConfig?.attributes, taskConfig?.tools]);
+
+  const canUseSmartSelect =
+    task?.media_type === MediaType.IMAGE &&
+    smartSelectTools.length > 0 &&
+    sample?.data?.state !== SampleState.SKIPPED;
+
+  const handleToggleSmartSelect = useCallback(() => {
+    setSmartSelectActive((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    if (!canUseSmartSelect || isLockedByOther) {
+      setSmartSelectActive(false);
+    }
+  }, [canUseSmartSelect, isLockedByOther]);
+
+  const handleAcceptSmartSelect = useCallback(
+    (items: InteractiveAutoLabelResultItem[], requestedTool: InteractiveToolName, chosenLabel: string) => {
+      const engine = imageAnnotationRef.current?.getEngine() ?? imageEngine;
+      if (!engine || typeof engine.loadData !== 'function') {
+        return;
+      }
+
+      const existing = imageAnnotationRef.current?.getAnnotations() ?? {};
+      let maxOrder = 0;
+      Object.values(existing).forEach((arr) => {
+        if (Array.isArray(arr)) {
+          arr.forEach((ann: any) => {
+            if (typeof ann?.order === 'number' && ann.order > maxOrder) {
+              maxOrder = ann.order;
+            }
+          });
+        }
+      });
+
+      const grouped: Record<string, any[]> = {};
+      items.forEach((item) => {
+        const effectiveTool =
+          item.toolName === 'polygonTool' || item.toolName === 'rectTool'
+            ? item.toolName
+            : requestedTool;
+        const sdkTool = effectiveTool === 'polygonTool' ? 'polygon' : 'rect';
+        maxOrder += 1;
+        const labelValue = chosenLabel || item.label || smartSelectLabelsByTool[effectiveTool]?.[0]?.value || '';
+
+        if (sdkTool === 'polygon' && Array.isArray(item.result?.points) && item.result.points.length >= 3) {
+          grouped.polygon = grouped.polygon ?? [];
+          grouped.polygon.push({
+            id: item.id,
+            order: maxOrder,
+            label: labelValue,
+            visible: true,
+            type: item.result.type ?? 'line',
+            points: item.result.points,
+          });
+        } else if (
+          sdkTool === 'rect' &&
+          typeof item.result?.x === 'number' &&
+          typeof item.result?.y === 'number' &&
+          typeof item.result?.width === 'number' &&
+          typeof item.result?.height === 'number'
+        ) {
+          grouped.rect = grouped.rect ?? [];
+          grouped.rect.push({
+            id: item.id,
+            order: maxOrder,
+            label: labelValue,
+            visible: true,
+            x: item.result.x,
+            y: item.result.y,
+            width: item.result.width,
+            height: item.result.height,
+          });
+        }
+      });
+
+      Object.entries(grouped).forEach(([sdkTool, entries]) => {
+        if (entries.length > 0) {
+          engine.loadData(sdkTool, entries);
+        }
+      });
+
+      if (typeof engine.emit === 'function') {
+        engine.emit('change');
+      }
+      scheduleDirtyCheck();
+    },
+    [imageEngine, scheduleDirtyCheck, smartSelectLabelsByTool],
+  );
+
   const annotationContextValue = useMemo(() => {
     return {
       samples,
@@ -446,19 +585,29 @@ const AnnotationPage = () => {
       isDirty,
       preAnnotationBadge,
       preAnnotationModel,
+      aiSettings,
+      onChangeAiSettings: handleChangeAiSettings,
+      smartSelectActive,
+      canUseSmartSelect,
+      onToggleSmartSelect: handleToggleSmartSelect,
       onAutoLabelSuccess: handleAutoLabelSuccess,
       onSampleSaved: handleSampleSaved,
       isEnd: totalCount === samples.length,
     };
   }, [
+    aiSettings,
+    canUseSmartSelect,
     currentSampleConns,
     handleAutoLabelSuccess,
+    handleChangeAiSettings,
     handleSampleSaved,
+    handleToggleSmartSelect,
     isDirty,
     preAnnotationBadge,
     preAnnotationModel,
     samples,
     setSamples,
+    smartSelectActive,
     task,
     taskConns,
     totalCount,
@@ -732,6 +881,19 @@ const AnnotationPage = () => {
       <Wrapper flex="column" full loading={isLoading}>
         {content}
       </Wrapper>
+      {canUseSmartSelect && !noSave && !disabled && routeParams.taskId && sample?.data?.id && (
+        <SmartSelectOverlay
+          active={smartSelectActive}
+          taskId={+routeParams.taskId}
+          sampleId={sample.data.id}
+          engine={imageEngine}
+          epsilon={aiSettings.epsilon}
+          availableTools={smartSelectTools}
+          labelsByTool={smartSelectLabelsByTool}
+          onAccept={handleAcceptSmartSelect}
+          onExit={() => setSmartSelectActive(false)}
+        />
+      )}
     </AnnotationContext.Provider>
   );
 };

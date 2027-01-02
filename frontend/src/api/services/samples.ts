@@ -6,6 +6,8 @@ import {
   type AutoLabelCommand,
   type BatchAutoLabelCommand,
   type AutoLabelJobResponse,
+  type InteractiveAutoLabelCommand,
+  type OkRespInteractiveAutoLabelResponse,
   ExportType,
   type DeleteApiV1TasksTaskIdDeleteParams,
   type DeleteSampleCommand,
@@ -119,6 +121,32 @@ export async function getActiveAutoLabelJob(
   } catch {
     return null;
   }
+}
+
+export async function cancelAutoLabelJob(
+  taskId: number,
+  jobId: number,
+): Promise<{ data: AutoLabelJobResponse }> {
+  return await request.post(`/v1/tasks/${taskId}/auto_label_job/${jobId}/cancel`);
+}
+
+export async function retryAutoLabelJob(
+  taskId: number,
+  jobId: number,
+): Promise<{ data: AutoLabelJobResponse }> {
+  return await request.post(`/v1/tasks/${taskId}/auto_label_job/${jobId}/retry`);
+}
+
+export async function interactiveAutoLabelSample(
+  taskId: number,
+  sampleId: number,
+  body: InteractiveAutoLabelCommand,
+): Promise<OkRespInteractiveAutoLabelResponse> {
+  return await request.post(`/v1/tasks/${taskId}/samples/${sampleId}/auto_label/interactive`, body, {
+    timeout: 2 * 60 * 1000,
+    // @ts-ignore handle 501 / custom interactive errors cleanly in the caller
+    silent: true,
+  });
 }
 
 export async function outputSample(taskId: number, sampleIds: number[], activeTxt: ExportType) {

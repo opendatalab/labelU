@@ -2,7 +2,21 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Link, useParams, useRevalidator, useRouteLoaderData, useSearchParams } from 'react-router-dom';
 import type { ColumnsType, TableProps } from 'antd/es/table';
 import type { InputRef } from 'antd';
-import { Table, Pagination, Button, Popconfirm, Tag, Tooltip, Avatar, Popover, Progress, Input, Empty, message } from 'antd';
+import {
+  Table,
+  Pagination,
+  Button,
+  Popconfirm,
+  Tag,
+  Tooltip,
+  Avatar,
+  Popover,
+  Progress,
+  Input,
+  Empty,
+  Radio,
+  message,
+} from 'antd';
 import { VideoCard, FlexLayout } from '@labelu/components-react';
 import _ from 'lodash-es';
 import formatter from '@labelu/formatter';
@@ -10,10 +24,13 @@ import styled from 'styled-components';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
+  CloseOutlined,
   DownOutlined,
   FilterOutlined,
   QuestionCircleOutlined,
+  ReloadOutlined,
   SearchOutlined,
+  StopOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from '@labelu/i18n';
 
@@ -23,12 +40,15 @@ import ExportPortal from '@/components/ExportPortal';
 import type { TaskLoaderResult } from '@/loaders/task.loader';
 import BlockContainer from '@/layouts/BlockContainer';
 import { downloadFromUrl, getAnnotationCount } from '@/utils';
+import { loadAiSettings, saveAiSettings, type AiAutoLabelSettings } from '@/utils/aiSettings';
 import { deletePreAnnotationFile } from '@/api/services/preAnnotations';
 import {
+  cancelAutoLabelJob,
   deleteSamples,
   createAutoLabelJob,
   getActiveAutoLabelJob,
   getAutoLabelJobStatus,
+  retryAutoLabelJob,
 } from '@/api/services/samples';
 import { UserAvatar } from '@/components/UserAvatar';
 import useMe from '@/hooks/useMe';
@@ -37,6 +57,7 @@ import type { TaskStatusProps } from './components/Statistical';
 import Statistical, { TaskStatus as TaskStatusComponent } from './components/Statistical';
 import GoToEditTask from './components/GoToEditTask';
 import type { TaskSampleUser } from '../../hooks/useSampleWs';
+import { AiSettingsFields } from '../tasks.[id].samples.[id]/components/aiSettingsPopover';
 
 const HeaderWrapper = styled(FlexLayout.Header)`
   background-color: #fff;
@@ -256,76 +277,80 @@ const Samples = () => {
   }, [searchParams, setSearchParams]);
 
   // Batch auto-label state
-  const [batchProgress, setBatchProgress] = useState<{
-    processed: number;
-    total: number;
-    success: number;
-    failed: number;
-  } | null>(null);
+  const [aiSettings, setAiSettings] = useState<AiAutoLabelSettings>(() => loadAiSettings());
+  const [batchPopoverOpen, setBatchPopoverOpen] = useState(false);
+  const [batchScope, setBatchScope] = useState<'all' | 'selected'>('all');
+  const [activeJob, setActiveJob] = useState<AutoLabelJobResponse | null>(null);
   const [isBatchLabeling, setIsBatchLabeling] = useState(false);
+  const [isCancellingJob, setIsCancellingJob] = useState(false);
+  const [isRetryingJob, setIsRetryingJob] = useState(false);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleChangeAiSettings = useCallback((partial: Partial<AiAutoLabelSettings>) => {
+    setAiSettings((prev) => saveAiSettings({ ...prev, ...partial }));
+  }, []);
+
+  const isJobActiveStatus = (status?: AutoLabelJobResponse['status']) =>
+    status === 'PENDING' || status === 'PROCESSING' || status === 'RUNNING';
+
+  const canRetryBatchJob = (job?: AutoLabelJobResponse | null) =>
+    Boolean(
+      job &&
+        !isJobActiveStatus(job.status) &&
+        (job.failed_count > 0 ||
+          ((job.status === 'CANCELLED' || job.status === 'FAILED') &&
+            job.processed_count < job.sample_count)),
+    );
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
   }, []);
 
   const startPollingJob = useCallback(
     (job: AutoLabelJobResponse) => {
       stopPolling();
-      setIsBatchLabeling(true);
-      setBatchProgress({
-        processed: job.processed_count ?? 0,
-        total: job.sample_count ?? 0,
-        success: job.success_count ?? 0,
-        failed: job.failed_count ?? 0,
-      });
+      setActiveJob(job);
+      setIsBatchLabeling(isJobActiveStatus(job.status));
+
+      if (!isJobActiveStatus(job.status)) {
+        return;
+      }
 
       pollTimerRef.current = setInterval(async () => {
         try {
           const statusResp = await getAutoLabelJobStatus(taskId, job.id);
           const s = statusResp.data;
-          setBatchProgress({
-            processed: s.processed_count,
-            total: s.sample_count,
-            success: s.success_count,
-            failed: s.failed_count,
-          });
+          setActiveJob(s);
 
-          if (s.status === 'COMPLETED' || s.status === 'FAILED') {
+          if (!isJobActiveStatus(s.status)) {
             stopPolling();
             setIsBatchLabeling(false);
-            message.success(t('batchAutoLabelCompleted', { success: s.success_count, failed: s.failed_count }));
+            if (s.status === 'CANCELLED') {
+              message.info(t('batchAutoLabelCancelled'));
+            } else {
+              message.success(t('batchAutoLabelCompleted', { success: s.success_count, failed: s.failed_count }));
+            }
             revalidator.revalidate();
-            setTimeout(() => setBatchProgress(null), 3000);
+            if (s.status === 'COMPLETED' && s.failed_count === 0) {
+              hideTimerRef.current = setTimeout(() => setActiveJob(null), 3000);
+            }
           }
         } catch {
           stopPolling();
           setIsBatchLabeling(false);
-          setBatchProgress(null);
         }
       }, 2500);
     },
     [revalidator, stopPolling, t, taskId],
   );
-
-  const handleBatchAutoLabel = useCallback(async () => {
-    if (!taskId) return;
-    setIsBatchLabeling(true);
-    try {
-      const filterByLabels = localStorage.getItem('ai_filter_by_labels') !== 'false';
-      const response = await createAutoLabelJob(taskId, { filter_by_labels: filterByLabels });
-      const job = response.data;
-      message.success(t('batchAutoLabelStarted'));
-      startPollingJob(job);
-    } catch (error: any) {
-      setIsBatchLabeling(false);
-      const msg = error?.response?.data?.msg;
-      message.error(msg || t('aiAutoLabelFailed'));
-    }
-  }, [taskId, t, startPollingJob]);
 
   // Resume active batch auto-label job progress bar on page reload (graceful if endpoint absent)
   useEffect(() => {
@@ -340,8 +365,10 @@ const Samples = () => {
       }
 
       const job = resp.data;
-      if (job.status === 'PENDING' || job.status === 'PROCESSING') {
+      if (isJobActiveStatus(job.status)) {
         startPollingJob(job);
+      } else if (canRetryBatchJob(job)) {
+        setActiveJob(job);
       }
     });
 
@@ -845,6 +872,99 @@ const Samples = () => {
     return [...filteredPreAnnotations, ...(samples ?? [])];
   }, [filteredPreAnnotations, samples]);
 
+  const selectedRealSampleIds = useMemo(() => {
+    return data
+      .filter((record) => selectedSampleIds.includes(record.id) && !_.get(record, 'sample_names'))
+      .map((record) => record.id!)
+      .filter((id): id is number => typeof id === 'number');
+  }, [data, selectedSampleIds]);
+
+  useEffect(() => {
+    if (selectedRealSampleIds.length === 0 && batchScope === 'selected') {
+      setBatchScope('all');
+    }
+  }, [batchScope, selectedRealSampleIds.length]);
+
+  const handleOpenBatchPopover = useCallback(
+    (open: boolean) => {
+      setBatchPopoverOpen(open);
+      if (open) {
+        setBatchScope(selectedRealSampleIds.length > 0 ? 'selected' : 'all');
+      }
+    },
+    [selectedRealSampleIds.length],
+  );
+
+  const handleBatchAutoLabel = useCallback(async () => {
+    if (!taskId) return;
+    setBatchPopoverOpen(false);
+    setIsBatchLabeling(true);
+    try {
+      const trimmedPrompt = aiSettings.prompt.trim();
+      const targetSampleIds =
+        batchScope === 'selected' && selectedRealSampleIds.length > 0 ? selectedRealSampleIds : undefined;
+      const response = await createAutoLabelJob(taskId, {
+        filter_by_labels: aiSettings.filterByLabels,
+        overwrite: aiSettings.overwrite,
+        sample_ids: targetSampleIds,
+        box_threshold: aiSettings.boxThreshold,
+        epsilon: aiSettings.epsilon,
+        prompt: trimmedPrompt ? trimmedPrompt : undefined,
+      });
+      const job = response.data;
+      message.success(t('batchAutoLabelStarted'));
+      startPollingJob(job);
+    } catch (error: any) {
+      setIsBatchLabeling(false);
+      const msg = error?.response?.data?.msg;
+      message.error(msg || t('aiAutoLabelFailed'));
+    }
+  }, [
+    aiSettings.boxThreshold,
+    aiSettings.epsilon,
+    aiSettings.filterByLabels,
+    aiSettings.overwrite,
+    aiSettings.prompt,
+    batchScope,
+    selectedRealSampleIds,
+    startPollingJob,
+    t,
+    taskId,
+  ]);
+
+  const handleCancelBatchJob = useCallback(async () => {
+    if (!taskId || !activeJob) return;
+    setIsCancellingJob(true);
+    try {
+      const resp = await cancelAutoLabelJob(taskId, activeJob.id);
+      stopPolling();
+      setIsBatchLabeling(false);
+      setActiveJob(resp.data);
+      message.info(t('batchAutoLabelCancelled'));
+      revalidator.revalidate();
+    } catch (error: any) {
+      const msg = error?.response?.data?.msg;
+      message.error(msg || t('aiAutoLabelFailed'));
+    } finally {
+      setIsCancellingJob(false);
+    }
+  }, [activeJob, revalidator, stopPolling, t, taskId]);
+
+  const handleRetryBatchJob = useCallback(async () => {
+    if (!taskId || !activeJob) return;
+    setIsRetryingJob(true);
+    try {
+      const resp = await retryAutoLabelJob(taskId, activeJob.id);
+      message.success(t('batchAutoLabelRetried'));
+      startPollingJob(resp.data);
+    } catch (error: any) {
+      const msg = error?.response?.data?.msg;
+      message.error(msg || t('aiAutoLabelFailed'));
+    } finally {
+      setIsRetryingJob(false);
+    }
+  }, [activeJob, startPollingJob, t, taskId]);
+
   const matchedCount = (metaData?.total ?? 0) + filteredPreAnnotations.length;
 
   const stateChipLabel = useMemo(() => {
@@ -1018,28 +1138,126 @@ const Samples = () => {
                 </Popconfirm>
               )}
               {task?.media_type === MediaType.IMAGE && (
-                <Button type="link" onClick={handleBatchAutoLabel} disabled={isBatchLabeling} loading={isBatchLabeling}>
-                  {t('batchAutoLabel')}
-                </Button>
+                <Popover
+                  trigger="click"
+                  placement="topLeft"
+                  open={batchPopoverOpen}
+                  onOpenChange={handleOpenBatchPopover}
+                  content={
+                    <div style={{ width: 296, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <strong style={{ fontSize: 13 }}>{t('batchAutoLabelConfigTitle')}</strong>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span style={{ fontSize: 12, color: 'rgba(0, 0, 0, 0.72)' }}>{t('batchAutoLabelScope')}</span>
+                        <Radio.Group
+                          size="small"
+                          value={batchScope}
+                          onChange={(e) => setBatchScope(e.target.value)}
+                        >
+                          <Radio.Button value="all">{t('batchAutoLabelScopeAll')}</Radio.Button>
+                          <Radio.Button value="selected" disabled={selectedRealSampleIds.length === 0}>
+                            {t('batchAutoLabelScopeSelected', { count: selectedRealSampleIds.length })}
+                          </Radio.Button>
+                        </Radio.Group>
+                      </div>
+                      <AiSettingsFields
+                        settings={aiSettings}
+                        onChange={handleChangeAiSettings}
+                        showOverwrite
+                      />
+                      <Button
+                        type="primary"
+                        size="small"
+                        block
+                        onClick={handleBatchAutoLabel}
+                        loading={isBatchLabeling}
+                        disabled={isBatchLabeling}
+                        data-testid="batch-ai-start-btn"
+                      >
+                        {t('batchAutoLabelStart')}
+                      </Button>
+                    </div>
+                  }
+                >
+                  <Button
+                    type="link"
+                    disabled={isBatchLabeling}
+                    loading={isBatchLabeling}
+                    data-testid="batch-ai-trigger-btn"
+                  >
+                    {t('batchAutoLabel')}
+                  </Button>
+                </Popover>
               )}
-              {batchProgress && (
-                <Progress
-                  percent={Math.round((batchProgress.processed / batchProgress.total) * 100)}
-                  size="small"
-                  status={batchProgress.failed > 0 ? 'exception' : 'active'}
-                  style={{ width: 200, display: 'inline-flex' }}
-                  format={() => (
-                    <FlexLayout items="center" gap="0.5rem">
-                      <span>
-                        {batchProgress.success} <CheckCircleFilled style={{ color: 'var(--color-success)' }} />
-                      </span>
-                      <span>
-                        {batchProgress.failed} <CloseCircleFilled style={{ color: 'var(--color-error)' }} />
-                      </span>
-                      <span>/ {batchProgress.total}</span>
-                    </FlexLayout>
+              {activeJob && (
+                <FlexLayout items="center" gap="0.5rem">
+                  <Progress
+                    percent={
+                      activeJob.sample_count > 0
+                        ? Math.round((activeJob.processed_count / activeJob.sample_count) * 100)
+                        : 0
+                    }
+                    size="small"
+                    status={
+                      activeJob.status === 'FAILED' || activeJob.failed_count > 0
+                        ? 'exception'
+                        : isJobActiveStatus(activeJob.status)
+                          ? 'active'
+                          : 'normal'
+                    }
+                    style={{ width: 190, display: 'inline-flex', marginBottom: 0 }}
+                    format={() => (
+                      <FlexLayout items="center" gap="0.4rem">
+                        <span>
+                          {activeJob.success_count}{' '}
+                          <CheckCircleFilled style={{ color: 'var(--color-success)' }} />
+                        </span>
+                        <span>
+                          {activeJob.failed_count}{' '}
+                          <CloseCircleFilled style={{ color: 'var(--color-error)' }} />
+                        </span>
+                        <span>/ {activeJob.sample_count}</span>
+                      </FlexLayout>
+                    )}
+                  />
+                  {activeJob.status === 'CANCELLED' && (
+                    <Tag color="default" style={{ marginInlineEnd: 0 }}>
+                      {t('batchAutoLabelJobStatusCancelled')}
+                    </Tag>
                   )}
-                />
+                  {isJobActiveStatus(activeJob.status) && (
+                    <Button
+                      size="small"
+                      type="link"
+                      danger
+                      icon={<StopOutlined />}
+                      loading={isCancellingJob}
+                      onClick={handleCancelBatchJob}
+                      data-testid="batch-ai-cancel-btn"
+                    >
+                      {t('batchAutoLabelCancel')}
+                    </Button>
+                  )}
+                  {canRetryBatchJob(activeJob) && (
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<ReloadOutlined />}
+                      loading={isRetryingJob}
+                      onClick={handleRetryBatchJob}
+                      data-testid="batch-ai-retry-btn"
+                    >
+                      {t('batchAutoLabelRetry')}
+                    </Button>
+                  )}
+                  {!isJobActiveStatus(activeJob.status) && (
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<CloseOutlined />}
+                      onClick={() => setActiveJob(null)}
+                    />
+                  )}
+                </FlexLayout>
               )}
             </FlexLayout.Item>
             <Pagination
