@@ -186,6 +186,7 @@ export interface ListByApiV1TasksTaskIdSamplesGetParams {
   page?: number;
   size?: number;
   sort?: string;
+  filename?: string;
 }
 
 export interface LoginCommand {

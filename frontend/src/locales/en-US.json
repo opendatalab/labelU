@@ -1,1 +1,9 @@
-{}
+{
+  "searchFilenamePlaceholder": "Search by filename",
+  "filenameSearchAction": "Search",
+  "filenameSearchReset": "Reset",
+  "filenameFilterLabel": "Filename filter:",
+  "filenameFilterMatchCount": "{{count}} matching",
+  "clearSearch": "Clear filter",
+  "noMatchingSamples": "No samples matching \"{{filename}}\""
+}

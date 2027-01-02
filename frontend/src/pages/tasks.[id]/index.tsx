@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useRevalidator, useRouteLoaderData, useSearchParams } from 'react-router-dom';
 import type { ColumnsType, TableProps } from 'antd/es/table';
-import { Table, Pagination, Button, Popconfirm, Tag, Tooltip, Avatar, Popover, Progress, message } from 'antd';
+import type { InputRef } from 'antd';
+import { Table, Pagination, Button, Popconfirm, Tag, Tooltip, Avatar, Popover, Progress, Input, Empty, message } from 'antd';
 import { VideoCard, FlexLayout } from '@labelu/components-react';
 import _ from 'lodash-es';
 import formatter from '@labelu/formatter';
 import styled from 'styled-components';
-import { CheckCircleFilled, CloseCircleFilled, DownOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import {
+  CheckCircleFilled,
+  CloseCircleFilled,
+  DownOutlined,
+  QuestionCircleOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { useTranslation } from '@labelu/i18n';
 
 import type { PreAnnotationFileResponse, SampleResponse } from '@/api/types';
@@ -28,6 +35,56 @@ import type { TaskSampleUser } from '../../hooks/useSampleWs';
 const HeaderWrapper = styled(FlexLayout.Header)`
   background-color: #fff;
   height: 3.5rem;
+`;
+
+const StyledTable = styled(Table)`
+  .ant-table-title {
+    padding: 0.5rem 1rem;
+    background-color: #fafafa;
+    border-bottom: 1px solid #f0f0f0;
+  }
+` as typeof Table;
+
+const SearchTriggerIcon = styled.span<{ $active: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  font-size: 14px;
+  color: ${({ $active }) => ($active ? 'var(--color-primary)' : 'rgba(0, 0, 0, 0.55)')};
+  background-color: ${({ $active }) => ($active ? 'rgba(22, 119, 255, 0.1)' : 'transparent')};
+  transition: color 0.2s, background-color 0.2s;
+
+  &:hover {
+    color: var(--color-primary);
+    background-color: rgba(22, 119, 255, 0.08);
+  }
+`;
+
+const FilterDropdownWrapper = styled.div`
+  width: 260px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .ant-input-affix-wrapper > input.ant-input {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+`;
+
+const FilterKeywordText = styled.span`
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  cursor: pointer;
 `;
 
 const Samples = () => {
@@ -59,6 +116,49 @@ const Samples = () => {
     Object.keys(task?.config).length > 0;
   const [enterRowId, setEnterRowId] = useState<any>(undefined);
   const [selectedSampleIds, setSelectedSampleIds] = useState<any>([]);
+  const urlFilename = (searchParams.get('filename') ?? '').trim();
+  const [filenameInput, setFilenameInput] = useState(urlFilename);
+  const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
+  const searchInputRef = useRef<InputRef>(null);
+
+  useEffect(() => {
+    setFilenameInput(urlFilename);
+  }, [urlFilename]);
+
+  const handleFilterDropdownOpenChange = useCallback(
+    (open: boolean) => {
+      setFilterDropdownOpen(open);
+      if (open) {
+        setFilenameInput(urlFilename);
+        setTimeout(() => {
+          searchInputRef.current?.focus({ cursor: 'all' });
+        }, 50);
+      }
+    },
+    [urlFilename],
+  );
+
+  const handleFilenameSearch = useCallback(
+    (value: string) => {
+      const trimmed = value.trim();
+      setFilenameInput(trimmed);
+
+      if (trimmed === urlFilename && (trimmed !== '' || !searchParams.has('filename'))) {
+        return;
+      }
+
+      const nextParams = new URLSearchParams(searchParams);
+      if (trimmed) {
+        nextParams.set('filename', trimmed);
+      } else {
+        nextParams.delete('filename');
+      }
+      nextParams.set('page', '1');
+      setSelectedSampleIds([]);
+      setSearchParams(nextParams);
+    },
+    [searchParams, setSearchParams, urlFilename],
+  );
 
   // Batch auto-label state
   const [batchProgress, setBatchProgress] = useState<{
@@ -150,6 +250,72 @@ const Samples = () => {
       dataIndex: ['file', 'filename'],
       key: 'filename',
       align: 'left',
+      filtered: Boolean(urlFilename),
+      filterDropdownOpen,
+      onFilterDropdownOpenChange: handleFilterDropdownOpenChange,
+      filterIcon: (filtered) => (
+        <Tooltip title={t('searchFilenamePlaceholder') ?? undefined}>
+          <SearchTriggerIcon $active={filtered} aria-label={t('searchFilenamePlaceholder') ?? 'Search by filename'}>
+            <SearchOutlined />
+          </SearchTriggerIcon>
+        </Tooltip>
+      ),
+      filterDropdown: ({ close }) => (
+        <FilterDropdownWrapper
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              setFilenameInput(urlFilename);
+              close();
+            }
+          }}
+        >
+          <Input
+            ref={searchInputRef}
+            value={filenameInput}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setFilenameInput(nextVal);
+              if (e.type === 'click' && nextVal === '' && urlFilename) {
+                handleFilenameSearch('');
+              }
+            }}
+            onPressEnter={() => {
+              handleFilenameSearch(filenameInput);
+              close();
+            }}
+            placeholder={t('searchFilenamePlaceholder') ?? undefined}
+            prefix={<SearchOutlined style={{ color: 'rgba(0, 0, 0, 0.45)' }} />}
+            allowClear
+            maxLength={255}
+          />
+          <FlexLayout justify="space-between" gap="0.5rem">
+            <Button
+              type="primary"
+              size="small"
+              icon={<SearchOutlined />}
+              onClick={() => {
+                handleFilenameSearch(filenameInput);
+                close();
+              }}
+              style={{ flex: 1 }}
+            >
+              {t('filenameSearchAction')}
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                handleFilenameSearch('');
+                close();
+              }}
+              disabled={!urlFilename && !filenameInput}
+              style={{ flex: 1 }}
+            >
+              {t('filenameSearchReset')}
+            </Button>
+          </FlexLayout>
+        </FilterDropdownWrapper>
+      ),
       render: (filename, record) => {
         const _filename = (record as SampleResponse).file?.filename ?? '';
 
@@ -405,6 +571,7 @@ const Samples = () => {
 
   const rowSelection: TableProps<SampleResponse>['rowSelection'] = {
     columnWidth: 58,
+    selectedRowKeys: selectedSampleIds,
     onChange: (selectedKeys) => {
       setSelectedSampleIds(selectedKeys);
     },
@@ -416,7 +583,7 @@ const Samples = () => {
       searchParams.set('size', `${pagination.pageSize}`);
     }
 
-    if (sorter) {
+    if (sorter && !Array.isArray(sorter) && sorter.field) {
       let sortValue = '';
       // @ts-ignore
       switch (sorter.order) {
@@ -431,7 +598,7 @@ const Samples = () => {
           break;
       }
       searchParams.set('sort', `${_.get(sorter, 'field')}:${sortValue}`);
-    } else {
+    } else if (!sorter) {
       searchParams.delete('sort');
     }
 
@@ -477,9 +644,24 @@ const Samples = () => {
     };
   }, [task?.media_type]);
 
+  const filteredPreAnnotations = useMemo(() => {
+    if (!preAnnotations) {
+      return [];
+    }
+    if (!urlFilename) {
+      return preAnnotations;
+    }
+    const keyword = urlFilename.toLowerCase();
+    return preAnnotations.filter((item: PreAnnotationFileResponse) =>
+      (item.filename ?? '').toLowerCase().includes(keyword),
+    );
+  }, [preAnnotations, urlFilename]);
+
   const data = useMemo(() => {
-    return [...(preAnnotations ?? []), ...(samples ?? [])];
-  }, [preAnnotations, samples]);
+    return [...filteredPreAnnotations, ...(samples ?? [])];
+  }, [filteredPreAnnotations, samples]);
+
+  const matchedCount = (metaData?.total ?? 0) + filteredPreAnnotations.length;
 
   return (
     <FlexLayout flex="column" full gap="2rem">
@@ -493,7 +675,7 @@ const Samples = () => {
 
       <FlexLayout.Content scroll>
         <FlexLayout justify="space-between" flex="column" gap="1rem" padding="0 1.5rem 1.5rem">
-          <Table
+          <StyledTable
             columns={columns}
             dataSource={data}
             pagination={false}
@@ -501,6 +683,63 @@ const Samples = () => {
             rowSelection={rowSelection}
             onRow={onRow}
             onChange={handleTableChange}
+            title={
+              urlFilename
+                ? () => (
+                    <FlexLayout justify="space-between" items="center" gap="0.75rem">
+                      <FlexLayout items="center" gap="0.5rem" style={{ minWidth: 0 }}>
+                        <SearchOutlined style={{ color: 'var(--color-primary)' }} />
+                        <span style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                          {t('filenameFilterLabel')}
+                        </span>
+                        <Tag
+                          color="processing"
+                          closable
+                          style={{ marginInlineEnd: 0 }}
+                          onClose={(e) => {
+                            e.preventDefault();
+                            handleFilenameSearch('');
+                          }}
+                        >
+                          <FilterKeywordText
+                            title={urlFilename}
+                            onClick={() => handleFilterDropdownOpenChange(true)}
+                          >
+                            {urlFilename}
+                          </FilterKeywordText>
+                        </Tag>
+                        <span style={{ color: 'var(--color-text-tertiary)', fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>
+                          {t('filenameFilterMatchCount', { count: matchedCount })}
+                        </span>
+                      </FlexLayout>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0, height: 'auto', flexShrink: 0 }}
+                        onClick={() => handleFilenameSearch('')}
+                      >
+                        {t('clearSearch')}
+                      </Button>
+                    </FlexLayout>
+                  )
+                : undefined
+            }
+            locale={
+              urlFilename
+                ? {
+                    emptyText: (
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description={t('noMatchingSamples', { filename: urlFilename })}
+                      >
+                        <Button type="link" onClick={() => handleFilenameSearch('')}>
+                          {t('clearSearch')}
+                        </Button>
+                      </Empty>
+                    ),
+                  }
+                : undefined
+            }
           />
           <FlexLayout justify="space-between">
             <FlexLayout.Item gap="0.5rem" flex items="center">
