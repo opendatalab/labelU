@@ -4,6 +4,8 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    allow:
+      - dependency-name: "@labelu/*"
     groups:
       labelu-kit:
         patterns:
