@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import argparse
 import io
-import time
 import logging
+import time
 from typing import Any
 
 import cv2
@@ -36,7 +36,7 @@ logger = logging.getLogger("dino-sam-server")
 
 app = FastAPI(title="LabelU GroundingDINO + SAM Model Server")
 
-# ── globals ───────────────────────────────────────────────────────────
+# ── globals (set in main) ─────────────────────────────────────────────
 dino_model = None
 dino_processor = None
 sam_model = None
@@ -89,11 +89,54 @@ class PredictResponse(BaseModel):
 
 
 # ── helpers ───────────────────────────────────────────────────────────
-async def _download_image(url: str) -> Image.Image:
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(url)
+def _download_image(url: str) -> Image.Image:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(url)
         resp.raise_for_status()
     return Image.open(io.BytesIO(resp.content)).convert("RGB")
+
+
+def _build_text_prompt(
+    labels: list[LabelItem],
+    prompt: str | None,
+    allowed: set[str] | None = None,
+) -> str:
+    """Build GroundingDINO dot-delimited text prompt, honoring explicit prompt overrides."""
+    if prompt and prompt.strip():
+        text = prompt.strip()
+        return text if text.endswith(".") else f"{text} ."
+    unique_names: list[str] = []
+    seen_lower: set[str] = set()
+    for lbl in labels:
+        if allowed is not None and lbl.tool not in allowed:
+            continue
+        name = lbl.name.strip()
+        key = name.lower()
+        if not name or key in seen_lower:
+            continue
+        seen_lower.add(key)
+        unique_names.append(name)
+    if not unique_names:
+        return ""
+    return " . ".join(unique_names) + " ."
+
+
+def _index_labels(
+    labels: list[LabelItem],
+    allowed: set[str] | None,
+) -> dict[str, list[LabelItem]]:
+    """Map lowercased label name -> all matching configured LabelItems (preserving casing & multi-tool mappings)."""
+    mapping: dict[str, list[LabelItem]] = {}
+    for lbl in labels:
+        if allowed is not None and lbl.tool not in allowed:
+            continue
+        key = lbl.name.strip().lower()
+        if not key:
+            continue
+        entries = mapping.setdefault(key, [])
+        if not any(existing.tool == lbl.tool and existing.name == lbl.name for existing in entries):
+            entries.append(lbl)
+    return mapping
 
 
 def _detect_objects(
@@ -153,66 +196,150 @@ def _mask_to_polygon(mask: np.ndarray) -> list[dict[str, float]]:
 
 
 def _bbox_to_rect(box_xyxy: list[float]) -> dict[str, float]:
-    x1, y1, x2, y2 = box_xyxy
+    x1, y1, x2, y2 = (float(v) for v in box_xyxy)
     return {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}
 
 
-# ── main endpoint ─────────────────────────────────────────────────────
-@app.post("/", response_model=PredictResponse)
-async def predict(req: PredictRequest) -> PredictResponse:
-    start = time.perf_counter()
-    try:
-        image = await _download_image(req.image_url)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to download image: {exc}")
+def _bbox_to_polygon(box_xyxy: list[float]) -> dict[str, Any]:
+    """Convert [x1, y1, x2, y2] into a valid 4-corner polygon result payload."""
+    x1, y1, x2, y2 = (float(v) for v in box_xyxy)
+    return {
+        "type": "line",
+        "points": [
+            {"x": x1, "y": y1},
+            {"x": x2, "y": y1},
+            {"x": x2, "y": y2},
+            {"x": x1, "y": y2},
+        ],
+    }
 
-    label_names = [lbl.name for lbl in req.labels]
-    label_name_set = {n.lower().strip() for n in label_names}
-    label_tool_map = {lbl.name.lower().strip(): lbl.tool for lbl in req.labels}
-    text_prompt = " . ".join(label_names) + " ."
-    max_per = req.constraints.max_results_per_label
-    allowed = set(req.constraints.allowed_tools) if req.constraints.allowed_tools else None
-    filter_labels = req.constraints.filter_by_labels
 
-    boxes, det_labels, scores = _detect_objects(image, text_prompt)
+def _bbox_to_point(box_xyxy: list[float]) -> dict[str, float]:
+    x1, y1, x2, y2 = (float(v) for v in box_xyxy)
+    return {"x": (x1 + x2) / 2.0, "y": (y1 + y2) / 2.0}
 
-    results: list[ResultItem] = []
-    counts: dict[str, int] = {}
 
-    for box, det_label, score in zip(boxes, det_labels, scores):
-        clean = det_label.strip().lower()
-        if filter_labels and clean not in label_name_set:
-            continue
-        counts[clean] = counts.get(clean, 0) + 1
-        if counts[clean] > max_per:
-            continue
-
-        tool = label_tool_map.get(clean, "rectTool")
-        if allowed and tool not in allowed:
-            continue
-
-        if tool == "polygonTool" and sam_model is not None:
+def _format_detection_for_tool(
+    image: Image.Image,
+    tool: str,
+    label: str,
+    box: list[float],
+    score: float,
+) -> ResultItem | None:
+    """Format a detected box for the requested LabelU tool type."""
+    rounded_score = round(float(score), 4)
+    if tool == "polygonTool":
+        if sam_model is not None:
             mask = _segment_box(image, box)
             if mask is not None:
                 points = _mask_to_polygon(mask)
                 if len(points) >= 3:
-                    results.append(ResultItem(
+                    return ResultItem(
                         toolName="polygonTool",
-                        label=clean,
+                        label=label,
                         result={"type": "line", "points": points},
-                        score=round(score, 4),
-                    ))
-                    continue
-
-        results.append(ResultItem(
-            toolName=tool,
-            label=clean,
+                        score=rounded_score,
+                    )
+        return ResultItem(
+            toolName="polygonTool",
+            label=label,
+            result=_bbox_to_polygon(box),
+            score=rounded_score,
+        )
+    if tool == "rectTool":
+        return ResultItem(
+            toolName="rectTool",
+            label=label,
             result=_bbox_to_rect(box),
-            score=round(score, 4),
-        ))
+            score=rounded_score,
+        )
+    if tool == "pointTool":
+        return ResultItem(
+            toolName="pointTool",
+            label=label,
+            result=_bbox_to_point(box),
+            score=rounded_score,
+        )
+    return None
+
+
+def _build_results(
+    image: Image.Image,
+    boxes: list[list[float]],
+    det_labels: list[str],
+    scores: list[float],
+    labels: list[LabelItem],
+    allowed: set[str] | None,
+    max_per: int,
+    filter_labels: bool,
+) -> list[ResultItem]:
+    """Map raw GroundingDINO detections onto configured tools, preserving original label casing."""
+    label_entries_by_norm = _index_labels(labels, allowed)
+    default_tool = "rectTool"
+    if allowed is not None and default_tool not in allowed:
+        default_tool = next(
+            (t for t in ("polygonTool", "pointTool") if t in allowed),
+            next(iter(allowed), "rectTool"),
+        )
+
+    results: list[ResultItem] = []
+    counts: dict[tuple[str, str], int] = {}
+
+    for box, det_label, score in zip(boxes, det_labels, scores):
+        raw_label = det_label.strip()
+        norm = raw_label.lower()
+        matched_items = label_entries_by_norm.get(norm, [])
+
+        if matched_items:
+            targets = [(item.tool, item.name) for item in matched_items]
+        elif filter_labels:
+            continue
+        else:
+            if allowed is not None and default_tool not in allowed:
+                continue
+            targets = [(default_tool, raw_label)]
+
+        for tool, canonical_label in targets:
+            count_key = (tool, canonical_label)
+            if counts.get(count_key, 0) >= max_per:
+                continue
+            formatted = _format_detection_for_tool(image, tool, canonical_label, box, score)
+            if formatted is not None:
+                counts[count_key] = counts.get(count_key, 0) + 1
+                results.append(formatted)
+
+    return results
+
+
+# ── main endpoint ─────────────────────────────────────────────────────
+@app.post("/", response_model=PredictResponse)
+def predict(req: PredictRequest) -> PredictResponse:
+    start = time.perf_counter()
+    try:
+        image = _download_image(req.image_url)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to download image: {exc}")
+
+    allowed = set(req.constraints.allowed_tools) if req.constraints.allowed_tools else None
+    text_prompt = _build_text_prompt(req.labels, req.prompt, allowed=allowed)
+    if not text_prompt:
+        latency = int((time.perf_counter() - start) * 1000)
+        return PredictResponse(model=MODEL_LABEL, latency_ms=latency, results=[])
+
+    boxes, det_labels, scores = _detect_objects(image, text_prompt)
+    results = _build_results(
+        image=image,
+        boxes=boxes,
+        det_labels=det_labels,
+        scores=scores,
+        labels=req.labels,
+        allowed=allowed,
+        max_per=req.constraints.max_results_per_label,
+        filter_labels=req.constraints.filter_by_labels,
+    )
 
     latency = int((time.perf_counter() - start) * 1000)
-    warning = None if sam_model else "SAM not loaded; polygon results use bounding boxes"
+    warning = None if sam_model else "SAM not loaded; polygon results use 4-corner bounding polygons"
     return PredictResponse(model=MODEL_LABEL, latency_ms=latency, results=results, warning_message=warning)
 
 

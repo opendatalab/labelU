@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import argparse
 import io
-import time
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -82,9 +82,9 @@ class PredictResponse(BaseModel):
 
 
 # ── helpers ───────────────────────────────────────────────────────────
-async def _download_image(url: str) -> Image.Image:
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(url)
+def _download_image(url: str) -> Image.Image:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(url)
         resp.raise_for_status()
     return Image.open(io.BytesIO(resp.content)).convert("RGB")
 
@@ -106,8 +106,53 @@ def _run_florence(image: Image.Image, task_prompt: str, text_input: str = "") ->
 
 def _bbox_to_rect(bbox: list[float]) -> dict[str, float]:
     """Convert [x1, y1, x2, y2] to {x, y, width, height}."""
-    x1, y1, x2, y2 = bbox
+    x1, y1, x2, y2 = (float(v) for v in bbox)
     return {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}
+
+
+def _bbox_to_point(bbox: list[float]) -> dict[str, float]:
+    """Convert [x1, y1, x2, y2] to center point {x, y}."""
+    x1, y1, x2, y2 = (float(v) for v in bbox)
+    return {"x": (x1 + x2) / 2.0, "y": (y1 + y2) / 2.0}
+
+
+def _bbox_to_polygon(bbox: list[float]) -> dict[str, Any]:
+    """Convert [x1, y1, x2, y2] to a valid 4-corner polygon fallback."""
+    x1, y1, x2, y2 = (float(v) for v in bbox)
+    return {
+        "type": "line",
+        "points": [
+            {"x": x1, "y": y1},
+            {"x": x2, "y": y1},
+            {"x": x2, "y": y2},
+            {"x": x1, "y": y2},
+        ],
+    }
+
+
+def _rect_to_polygon(rect: dict[str, float]) -> dict[str, Any]:
+    """Convert {x, y, width, height} to a valid 4-corner polygon fallback."""
+    x1 = float(rect["x"])
+    y1 = float(rect["y"])
+    x2 = x1 + float(rect["width"])
+    y2 = y1 + float(rect["height"])
+    return _bbox_to_polygon([x1, y1, x2, y2])
+
+
+def _clamp_loc(val: float, size: int) -> int:
+    """Normalize pixel coordinate to Florence-2's [0, 999] location token range."""
+    if size <= 0:
+        return 0
+    return max(0, min(999, int(round(val / size * 999))))
+
+
+def _coords_to_points(coords: list[Any]) -> list[dict[str, float]]:
+    """Convert flat [x0, y0, x1, y1, ...] coordinate list safely (ignoring dangling odd tail)."""
+    pair_end = len(coords) - (len(coords) % 2)
+    return [
+        {"x": float(coords[j]), "y": float(coords[j + 1])}
+        for j in range(0, pair_end, 2)
+    ]
 
 
 def _mask_to_polygon_points(mask: np.ndarray) -> list[dict[str, float]]:
@@ -125,26 +170,125 @@ def _mask_to_polygon_points(mask: np.ndarray) -> list[dict[str, float]]:
     return [{"x": float(pt[0][0]), "y": float(pt[0][1])} for pt in approx]
 
 
-def _detect_with_od(
-    image: Image.Image,
-    default_tool: str,
-) -> list[ResultItem]:
-    """Use <OD> for general object detection (Florence2 built-in categories)."""
-    raw = _run_florence(image, "<OD>")
-    data = raw.get("<OD>", {})
-    bboxes = data.get("bboxes", [])
-    detected_labels = data.get("labels", [])
+def _index_labels(labels: list[LabelItem]) -> dict[str, list[LabelItem]]:
+    mapping: dict[str, list[LabelItem]] = {}
+    for lbl in labels:
+        key = lbl.name.strip().lower()
+        if not key:
+            continue
+        entries = mapping.setdefault(key, [])
+        if not any(existing.tool == lbl.tool and existing.name == lbl.name for existing in entries):
+            entries.append(lbl)
+    return mapping
 
-    results: list[ResultItem] = []
-    for bbox, det_label in zip(bboxes, detected_labels):
-        det_clean = det_label.strip().lower()
-        results.append(ResultItem(
-            toolName=default_tool,
-            label=det_clean,
-            result=_bbox_to_rect(bbox),
-            score=None,
-        ))
-    return results
+
+def _format_box_result(tool: str, label: str, bbox: list[float]) -> ResultItem | None:
+    if tool == "rectTool":
+        return ResultItem(toolName="rectTool", label=label, result=_bbox_to_rect(bbox), score=None)
+    if tool == "pointTool":
+        return ResultItem(toolName="pointTool", label=label, result=_bbox_to_point(bbox), score=None)
+    if tool == "polygonTool":
+        return ResultItem(toolName="polygonTool", label=label, result=_bbox_to_polygon(bbox), score=None)
+    # lineTool cannot be produced from bounding box detections
+    return None
+
+
+def _detect_raw_boxes(
+    image: Image.Image,
+    labels: list[LabelItem],
+    prompt: str | None = None,
+) -> list[tuple[list[float], str]]:
+    """Return raw (bbox_xyxy, detected_label) tuples using prompt override or <OD> + phrase grounding."""
+    if prompt and prompt.strip():
+        raw = _run_florence(image, "<CAPTION_TO_PHRASE_GROUNDING>", prompt.strip())
+        data = raw.get("<CAPTION_TO_PHRASE_GROUNDING>", {})
+        return [
+            (bbox, det_label.strip())
+            for bbox, det_label in zip(data.get("bboxes", []), data.get("labels", []))
+        ]
+
+    # Step 1: Run <OD> baseline
+    raw_od = _run_florence(image, "<OD>")
+    od_data = raw_od.get("<OD>", {})
+    od_boxes = [
+        (bbox, det_label.strip())
+        for bbox, det_label in zip(od_data.get("bboxes", []), od_data.get("labels", []))
+    ]
+    od_labels_found = {lbl.lower() for _, lbl in od_boxes}
+    logger.info("<OD> found %d objects: %s", len(od_boxes), od_labels_found)
+
+    # Step 2: Run phrase grounding for supported configured labels not covered by <OD>
+    uncovered = list(dict.fromkeys(
+        lbl.name for lbl in labels
+        if lbl.tool in ("rectTool", "pointTool", "polygonTool")
+        and lbl.name.strip()
+        and lbl.name.strip().lower() not in od_labels_found
+    ))
+    grounding_boxes: list[tuple[list[float], str]] = []
+    if uncovered:
+        caption = ". ".join(uncovered)
+        raw_g = _run_florence(image, "<CAPTION_TO_PHRASE_GROUNDING>", caption)
+        logger.info("<CAPTION_TO_PHRASE_GROUNDING> raw: %s", raw_g)
+        g_data = raw_g.get("<CAPTION_TO_PHRASE_GROUNDING>", {})
+        grounding_boxes = [
+            (bbox, det_label.strip())
+            for bbox, det_label in zip(g_data.get("bboxes", []), g_data.get("labels", []))
+        ]
+
+    return od_boxes + grounding_boxes
+
+
+def _detect_matched_boxes(
+    image: Image.Image,
+    labels: list[LabelItem],
+    max_per_label: int,
+    filter_by_labels: bool = False,
+    prompt: str | None = None,
+    allowed: set[str] | None = None,
+) -> list[tuple[str, str, list[float]]]:
+    """Detect and match raw boxes to (tool, canonical_label, bbox_xyxy), enforcing max_per_label."""
+    label_entries_by_norm = _index_labels(labels)
+    supported_box_tools = ("rectTool", "pointTool", "polygonTool")
+    default_tool = next(
+        (
+            lbl.tool for lbl in labels
+            if lbl.tool in supported_box_tools and (allowed is None or lbl.tool in allowed)
+        ),
+        next(
+            (t for t in supported_box_tools if allowed is None or t in allowed),
+            "rectTool",
+        ),
+    )
+
+    raw_boxes = _detect_raw_boxes(image, labels, prompt=prompt)
+
+    matched_boxes: list[tuple[str, str, list[float]]] = []
+    counts: dict[tuple[str, str], int] = {}
+
+    for bbox, det_label in raw_boxes:
+        norm = det_label.lower()
+        matched_items = label_entries_by_norm.get(norm, [])
+
+        if matched_items:
+            targets = [(item.tool, item.name) for item in matched_items]
+        elif filter_by_labels:
+            continue
+        else:
+            targets = [(default_tool, det_label)]
+
+        for tool, canonical_label in targets:
+            if tool not in supported_box_tools:
+                # lineTool cannot be produced from bounding box detections
+                continue
+            if allowed is not None and tool not in allowed:
+                continue
+            count_key = (tool, canonical_label)
+            if counts.get(count_key, 0) >= max_per_label:
+                continue
+            counts[count_key] = counts.get(count_key, 0) + 1
+            matched_boxes.append((tool, canonical_label, bbox))
+
+    return matched_boxes
 
 
 def _detect_with_grounding(
@@ -152,47 +296,24 @@ def _detect_with_grounding(
     labels: list[LabelItem],
     max_per_label: int,
     filter_by_labels: bool = False,
+    prompt: str | None = None,
+    allowed: set[str] | None = None,
 ) -> list[ResultItem]:
-    """Use <OD> as baseline, then <CAPTION_TO_PHRASE_GROUNDING> for custom labels."""
-    label_tool_map = {lbl.name.lower(): lbl.tool for lbl in labels}
-    default_tool = labels[0].tool if labels else "rectTool"
-
-    # Step 1: Run <OD> to get all standard detections
-    od_results = _detect_with_od(image, default_tool)
-    od_labels_found = {r.label for r in od_results}
-    logger.info("<OD> found %d objects: %s", len(od_results), od_labels_found)
-
-    # Step 2: Find configured labels not covered by <OD>, run grounding for those
-    uncovered = [lbl for lbl in labels if lbl.name.lower() not in od_labels_found]
-    grounding_results: list[ResultItem] = []
-    if uncovered:
-        caption = ". ".join(lbl.name for lbl in uncovered)
-        raw = _run_florence(image, "<CAPTION_TO_PHRASE_GROUNDING>", caption)
-        logger.info("<CAPTION_TO_PHRASE_GROUNDING> raw: %s", raw)
-        data = raw.get("<CAPTION_TO_PHRASE_GROUNDING>", {})
-        for bbox, det_label in zip(data.get("bboxes", []), data.get("labels", [])):
-            det_clean = det_label.strip().lower()
-            tool = label_tool_map.get(det_clean, default_tool)
-            grounding_results.append(ResultItem(
-                toolName=tool,
-                label=det_clean,
-                result=_bbox_to_rect(bbox),
-                score=None,
-            ))
-
-    # Merge: OD results + grounding results for uncovered labels
-    all_results = od_results + grounding_results
-
-    if filter_by_labels:
-        label_name_set = {lbl.name.lower() for lbl in labels}
-        all_results = [r for r in all_results if r.label in label_name_set]
-
-    # Apply tool mapping from configured labels
-    for r in all_results:
-        if r.label in label_tool_map:
-            r.toolName = label_tool_map[r.label]
-
-    return all_results
+    """Detect objects, preserve configured label casing, skip invalid lineTool boxes, and enforce max_per_label."""
+    matched = _detect_matched_boxes(
+        image,
+        labels,
+        max_per_label,
+        filter_by_labels=filter_by_labels,
+        prompt=prompt,
+        allowed=allowed,
+    )
+    results: list[ResultItem] = []
+    for tool, canonical_label, bbox in matched:
+        formatted = _format_box_result(tool, canonical_label, bbox)
+        if formatted is not None:
+            results.append(formatted)
+    return results
 
 
 def _segment_for_labels(
@@ -200,105 +321,134 @@ def _segment_for_labels(
     labels: list[LabelItem],
     max_per_label: int,
     filter_by_labels: bool = False,
+    prompt: str | None = None,
 ) -> list[ResultItem]:
-    """Detect all instances first, then segment each via <REGION_TO_SEGMENTATION>.
-
-    <REFERRING_EXPRESSION_SEGMENTATION> only returns ONE object per query.
-    To get all instances we: 1) detect bboxes, 2) segment each bbox region.
-    """
+    """Detect all instances first, then segment each via <REGION_TO_SEGMENTATION>."""
     results: list[ResultItem] = []
     seg_labels = [lbl for lbl in labels if lbl.tool == "polygonTool"]
-    if not seg_labels:
+    if not seg_labels and not (prompt and prompt.strip() and not filter_by_labels):
         return results
 
-    # Step 1: detect all objects to get bounding boxes
-    det_results = _detect_with_grounding(image, seg_labels, max_per_label, filter_by_labels)
-    logger.info("Segment pipeline: detected %d bboxes for polygon labels", len(det_results))
+    det_boxes = _detect_matched_boxes(
+        image,
+        seg_labels,
+        max_per_label,
+        filter_by_labels=filter_by_labels,
+        prompt=prompt,
+        allowed={"polygonTool"},
+    )
+    logger.info("Segment pipeline: detected %d bboxes for polygon labels", len(det_boxes))
 
-    # Step 2: for each detected bbox, run region-based segmentation
-    for det in det_results:
-        bbox = det.result  # {x, y, width, height}
-        x1 = bbox["x"]
-        y1 = bbox["y"]
-        x2 = x1 + bbox["width"]
-        y2 = y1 + bbox["height"]
+    w, h = image.size
+    counts: dict[str, int] = {}
 
-        # Florence-2 <REGION_TO_SEGMENTATION> expects "<loc_x1><loc_y1><loc_x2><loc_y2>"
-        # where coordinates are normalized to 0-999 range
-        w, h = image.size
-        loc_x1 = int(x1 / w * 999)
-        loc_y1 = int(y1 / h * 999)
-        loc_x2 = int(x2 / w * 999)
-        loc_y2 = int(y2 / h * 999)
+    for _, canonical_label, bbox in det_boxes:
+        if counts.get(canonical_label, 0) >= max_per_label:
+            continue
+
+        x1, y1, x2, y2 = (float(v) for v in bbox)
+        loc_x1 = _clamp_loc(x1, w)
+        loc_y1 = _clamp_loc(y1, h)
+        loc_x2 = _clamp_loc(x2, w)
+        loc_y2 = _clamp_loc(y2, h)
         region_text = f"<loc_{loc_x1}><loc_{loc_y1}><loc_{loc_x2}><loc_{loc_y2}>"
 
+        polygon_emitted = False
         try:
             raw = _run_florence(image, "<REGION_TO_SEGMENTATION>", region_text)
             seg_data = raw.get("<REGION_TO_SEGMENTATION>", {})
             polygons_raw = seg_data.get("polygons", [])
 
-            for polygon in polygons_raw[:1]:  # one polygon per bbox
+            for polygon in polygons_raw[:1]:
                 if isinstance(polygon, list) and len(polygon) > 0:
                     coords = polygon[0] if isinstance(polygon[0], list) else polygon
-                    points = [
-                        {"x": float(coords[j]), "y": float(coords[j + 1])}
-                        for j in range(0, len(coords), 2)
-                    ]
+                    if not isinstance(coords, list):
+                        continue
+                    points = _coords_to_points(coords)
                     if len(points) >= 3:
+                        counts[canonical_label] = counts.get(canonical_label, 0) + 1
                         results.append(
                             ResultItem(
                                 toolName="polygonTool",
-                                label=det.label,
+                                label=canonical_label,
                                 result={"type": "line", "points": points},
-                                score=det.score,
+                                score=None,
                             )
                         )
+                        polygon_emitted = True
         except Exception as exc:
             logger.warning("Region segmentation failed for bbox %s: %s", bbox, exc)
-            # Fallback: skip this object's polygon
-            continue
+
+        if not polygon_emitted:
+            counts[canonical_label] = counts.get(canonical_label, 0) + 1
+            results.append(
+                ResultItem(
+                    toolName="polygonTool",
+                    label=canonical_label,
+                    result=_bbox_to_polygon(bbox),
+                    score=None,
+                )
+            )
 
     return results
 
 
 # ── main endpoint ─────────────────────────────────────────────────────
 @app.post("/", response_model=PredictResponse)
-async def predict(req: PredictRequest) -> PredictResponse:
+def predict(req: PredictRequest) -> PredictResponse:
     start = time.perf_counter()
     try:
-        image = await _download_image(req.image_url)
+        image = _download_image(req.image_url)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to download image: {exc}")
 
-    allowed = (
-        set(req.constraints.allowed_tools) if req.constraints.allowed_tools else None
-    )
+    allowed = set(req.constraints.allowed_tools) if req.constraints.allowed_tools else None
     max_per = req.constraints.max_results_per_label
     results: list[ResultItem] = []
 
-    need_detect = allowed is None or allowed & {"rectTool", "pointTool", "lineTool"}
-    need_segment = allowed is None or "polygonTool" in (allowed or set())
+    need_detect = allowed is None or bool(allowed & {"rectTool", "pointTool"})
+    need_segment = allowed is None or "polygonTool" in allowed
 
     if need_detect:
-        detect_labels = (
-            [l for l in req.labels if l.tool != "polygonTool"]
-            if need_segment
-            else req.labels
-        )
+        detect_allowed = {"rectTool", "pointTool"} if allowed is None else (allowed & {"rectTool", "pointTool"})
+        detect_labels = [
+            lbl for lbl in req.labels
+            if lbl.tool in ("rectTool", "pointTool", "lineTool")
+            and (allowed is None or lbl.tool in allowed)
+        ]
+        has_box_labels = any(lbl.tool in detect_allowed for lbl in detect_labels)
 
         logger.info("detect_labels: %s", detect_labels)
 
-        if detect_labels:
+        if has_box_labels or (req.prompt and req.prompt.strip() and not req.constraints.filter_by_labels):
             results.extend(
                 _detect_with_grounding(
-                    image, detect_labels, max_per, req.constraints.filter_by_labels
+                    image,
+                    detect_labels,
+                    max_per,
+                    req.constraints.filter_by_labels,
+                    prompt=req.prompt,
+                    allowed=detect_allowed,
                 )
             )
 
     if need_segment:
-        seg_labels = [l for l in req.labels if l.tool == "polygonTool"]
-        if seg_labels:
-            results.extend(_segment_for_labels(image, seg_labels, max_per, req.constraints.filter_by_labels))
+        seg_labels = [lbl for lbl in req.labels if lbl.tool == "polygonTool"]
+        if seg_labels or (
+            not need_detect
+            and req.prompt
+            and req.prompt.strip()
+            and not req.constraints.filter_by_labels
+        ):
+            results.extend(
+                _segment_for_labels(
+                    image,
+                    seg_labels,
+                    max_per,
+                    req.constraints.filter_by_labels,
+                    prompt=req.prompt,
+                )
+            )
 
     latency = int((time.perf_counter() - start) * 1000)
     return PredictResponse(model=MODEL_NAME, latency_ms=latency, results=results)
