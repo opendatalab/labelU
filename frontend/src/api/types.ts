@@ -187,6 +187,8 @@ export interface ListByApiV1TasksTaskIdSamplesGetParams {
   size?: number;
   sort?: string;
   filename?: string;
+  state?: SampleState;
+  is_pre_annotated?: boolean;
 }
 
 export interface LoginCommand {

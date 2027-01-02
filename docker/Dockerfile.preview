@@ -30,6 +30,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /usr/local/bin/uv
 
+# Lightweight ffmpeg for procedural H.264 MP4 preview demo synthesis
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Install Python runtime dependencies first for layer caching
@@ -40,6 +45,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY labelu ./labelu
 COPY --from=frontend-builder /frontend/dist ./labelu/internal/statics
 COPY preview_helpers/seed_preview.py ./scripts/seed_preview.py
+COPY preview_helpers/mock_model_server.py ./scripts/mock_model_server.py
 COPY preview_helpers/preview-entrypoint.sh ./docker/preview-entrypoint.sh
 
 RUN python3 -c "import datetime, json, os; info = {'version': os.environ['PREVIEW_VERSION'], 'name': 'LabelU Preview', 'build_time': datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z'), 'commit': os.environ['PREVIEW_COMMIT']}; open('/app/labelu/internal/statics/backend_version.js', 'w', encoding='utf-8').write('(function () {\n  window.__backend = ' + json.dumps(info, indent=2) + ';\n})();\n')" \

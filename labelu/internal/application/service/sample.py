@@ -244,6 +244,8 @@ async def list_by(
     sorting: Union[str, None],
     current_user: User,
     filename: str | None = None,
+    state: str | None = None,
+    is_pre_annotated: bool | None = None,
 ) -> Tuple[List[SampleResponse], int]:
     if task_id is not None:
         task = crud_task.get(db=db, task_id=task_id)
@@ -258,9 +260,17 @@ async def list_by(
         size=size,
         sorting=sorting,
         filename=filename,
+        state=state,
+        is_pre_annotated=is_pre_annotated,
     )
 
-    total = crud_sample.count(db=db, task_id=task_id, filename=filename)
+    total = crud_sample.count(
+        db=db,
+        task_id=task_id,
+        filename=filename,
+        state=state,
+        is_pre_annotated=is_pre_annotated,
+    )
 
     annotated_names = crud_pre_annotation.pre_annotated_sample_names(
         db,

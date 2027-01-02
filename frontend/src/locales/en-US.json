@@ -10,5 +10,20 @@
   "batchDeleteConfirm": "Are you sure you want to delete the {{total}} selected file(s)?",
   "filesDeleted": "Successfully deleted {{total}} file(s)",
   "wsDisconnected": "Sync offline",
-  "wsDisconnectedTip": "Real-time collaboration disconnected. You can continue saving; reconnecting automatically."
+  "wsDisconnectedTip": "Real-time collaboration disconnected. You can continue saving; reconnecting automatically.",
+  "filterAll": "All",
+  "filterStateTitle": "Filter by annotation status",
+  "filterPreAnnotatedTitle": "Filter by pre-annotation",
+  "preAnnotatedYes": "Pre-annotated",
+  "preAnnotatedNo": "Not pre-annotated",
+  "activeFiltersLabel": "Filters:",
+  "noFilteredSamples": "No samples match the current filters",
+  "stateFilterChip": "Status: {{value}}",
+  "preAnnotatedFilterChip": "Pre-annotated: {{value}}",
+  "unsavedChanges": "Unsaved",
+  "unsavedChangesTip": "Unsaved annotation changes — press Ctrl+S or click to save",
+  "aiPreAnnotationBadge": "AI Pre-label",
+  "aiPreAnnotationBadgeTip": "AI pre-annotations loaded ({{model}}). Review and save to commit.",
+  "preAnnotationBadge": "Pre-labeled",
+  "preAnnotationBadgeTip": "Pre-annotations loaded for this sample. Review and save to commit."
 }

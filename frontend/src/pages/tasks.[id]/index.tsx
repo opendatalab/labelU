@@ -11,19 +11,25 @@ import {
   CheckCircleFilled,
   CloseCircleFilled,
   DownOutlined,
+  FilterOutlined,
   QuestionCircleOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from '@labelu/i18n';
 
-import type { PreAnnotationFileResponse, SampleResponse } from '@/api/types';
-import { MediaType, TaskStatus } from '@/api/types';
+import type { AutoLabelJobResponse, PreAnnotationFileResponse, SampleResponse } from '@/api/types';
+import { MediaType, SampleState, TaskStatus } from '@/api/types';
 import ExportPortal from '@/components/ExportPortal';
 import type { TaskLoaderResult } from '@/loaders/task.loader';
 import BlockContainer from '@/layouts/BlockContainer';
 import { downloadFromUrl, getAnnotationCount } from '@/utils';
 import { deletePreAnnotationFile } from '@/api/services/preAnnotations';
-import { deleteSamples, createAutoLabelJob, getAutoLabelJobStatus } from '@/api/services/samples';
+import {
+  deleteSamples,
+  createAutoLabelJob,
+  getActiveAutoLabelJob,
+  getAutoLabelJobStatus,
+} from '@/api/services/samples';
 import { UserAvatar } from '@/components/UserAvatar';
 import useMe from '@/hooks/useMe';
 
@@ -87,6 +93,36 @@ const FilterKeywordText = styled.span`
   cursor: pointer;
 `;
 
+const TriageMenuWrapper = styled.div`
+  min-width: 164px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+`;
+
+const TriageOptionButton = styled.button<{ $active: boolean }>`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  background-color: ${({ $active }) => ($active ? 'rgba(22, 119, 255, 0.1)' : 'transparent')};
+  color: ${({ $active }) => ($active ? 'var(--color-primary)' : 'inherit')};
+  font-weight: ${({ $active }) => ($active ? 500 : 400)};
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+
+  &:hover {
+    background-color: ${({ $active }) => ($active ? 'rgba(22, 119, 255, 0.14)' : 'rgba(0, 0, 0, 0.04)')};
+  }
+`;
+
 const Samples = () => {
   const routerData = useRouteLoaderData('task') as TaskLoaderResult;
   const samples = _.get(routerData, 'samples.data');
@@ -117,8 +153,18 @@ const Samples = () => {
   const [enterRowId, setEnterRowId] = useState<any>(undefined);
   const [selectedSampleIds, setSelectedSampleIds] = useState<any>([]);
   const urlFilename = (searchParams.get('filename') ?? '').trim();
+  const rawUrlState = searchParams.get('state') ?? '';
+  const urlState = Object.values(SampleState).includes(rawUrlState as SampleState)
+    ? (rawUrlState as SampleState)
+    : '';
+  const rawUrlPreAnnotated = searchParams.get('is_pre_annotated') ?? '';
+  const urlPreAnnotated = rawUrlPreAnnotated === 'true' || rawUrlPreAnnotated === 'false' ? rawUrlPreAnnotated : '';
+  const hasActiveFilters = Boolean(urlFilename || urlState || urlPreAnnotated);
+
   const [filenameInput, setFilenameInput] = useState(urlFilename);
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
+  const [stateDropdownOpen, setStateDropdownOpen] = useState(false);
+  const [preAnnotatedDropdownOpen, setPreAnnotatedDropdownOpen] = useState(false);
   const searchInputRef = useRef<InputRef>(null);
 
   useEffect(() => {
@@ -160,6 +206,55 @@ const Samples = () => {
     [searchParams, setSearchParams, urlFilename],
   );
 
+  const handleStateFilter = useCallback(
+    (nextState: SampleState | '') => {
+      if (nextState === urlState && (nextState !== '' || !searchParams.has('state'))) {
+        return;
+      }
+
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextState) {
+        nextParams.set('state', nextState);
+      } else {
+        nextParams.delete('state');
+      }
+      nextParams.set('page', '1');
+      setSelectedSampleIds([]);
+      setSearchParams(nextParams);
+    },
+    [searchParams, setSearchParams, urlState],
+  );
+
+  const handlePreAnnotatedFilter = useCallback(
+    (nextVal: 'true' | 'false' | '') => {
+      if (nextVal === urlPreAnnotated && (nextVal !== '' || !searchParams.has('is_pre_annotated'))) {
+        return;
+      }
+
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextVal) {
+        nextParams.set('is_pre_annotated', nextVal);
+      } else {
+        nextParams.delete('is_pre_annotated');
+      }
+      nextParams.set('page', '1');
+      setSelectedSampleIds([]);
+      setSearchParams(nextParams);
+    },
+    [searchParams, setSearchParams, urlPreAnnotated],
+  );
+
+  const handleClearAllFilters = useCallback(() => {
+    setFilenameInput('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('filename');
+    nextParams.delete('state');
+    nextParams.delete('is_pre_annotated');
+    nextParams.set('page', '1');
+    setSelectedSampleIds([]);
+    setSearchParams(nextParams);
+  }, [searchParams, setSearchParams]);
+
   // Batch auto-label state
   const [batchProgress, setBatchProgress] = useState<{
     processed: number;
@@ -177,17 +272,17 @@ const Samples = () => {
     }
   }, []);
 
-  const handleBatchAutoLabel = useCallback(async () => {
-    if (!taskId) return;
-    setIsBatchLabeling(true);
-    try {
-      const filterByLabels = localStorage.getItem('ai_filter_by_labels') !== 'false';
-      const response = await createAutoLabelJob(taskId, { filter_by_labels: filterByLabels });
-      const job = response.data;
-      setBatchProgress({ processed: 0, total: job.sample_count, success: 0, failed: 0 });
-      message.success(t('batchAutoLabelStarted'));
+  const startPollingJob = useCallback(
+    (job: AutoLabelJobResponse) => {
+      stopPolling();
+      setIsBatchLabeling(true);
+      setBatchProgress({
+        processed: job.processed_count ?? 0,
+        total: job.sample_count ?? 0,
+        success: job.success_count ?? 0,
+        failed: job.failed_count ?? 0,
+      });
 
-      // Start polling
       pollTimerRef.current = setInterval(async () => {
         try {
           const statusResp = await getAutoLabelJobStatus(taskId, job.id);
@@ -212,16 +307,49 @@ const Samples = () => {
           setBatchProgress(null);
         }
       }, 2500);
+    },
+    [revalidator, stopPolling, t, taskId],
+  );
+
+  const handleBatchAutoLabel = useCallback(async () => {
+    if (!taskId) return;
+    setIsBatchLabeling(true);
+    try {
+      const filterByLabels = localStorage.getItem('ai_filter_by_labels') !== 'false';
+      const response = await createAutoLabelJob(taskId, { filter_by_labels: filterByLabels });
+      const job = response.data;
+      message.success(t('batchAutoLabelStarted'));
+      startPollingJob(job);
     } catch (error: any) {
       setIsBatchLabeling(false);
       const msg = error?.response?.data?.msg;
       message.error(msg || t('aiAutoLabelFailed'));
     }
-  }, [taskId, t, revalidator, stopPolling]);
+  }, [taskId, t, startPollingJob]);
 
+  // Resume active batch auto-label job progress bar on page reload (graceful if endpoint absent)
   useEffect(() => {
-    return () => stopPolling();
-  }, [stopPolling]);
+    if (!taskId || task?.media_type !== MediaType.IMAGE) {
+      return;
+    }
+
+    let cancelled = false;
+    getActiveAutoLabelJob(taskId).then((resp) => {
+      if (cancelled || !resp?.data) {
+        return;
+      }
+
+      const job = resp.data;
+      if (job.status === 'PENDING' || job.status === 'PROCESSING') {
+        startPollingJob(job);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      stopPolling();
+    };
+  }, [startPollingJob, stopPolling, task?.media_type, taskId]);
 
   const handleDeleteJsonl = async (id: number) => {
     await deletePreAnnotationFile({
@@ -378,6 +506,37 @@ const Samples = () => {
       dataIndex: 'is_pre_annotated',
       key: 'is_pre_annotated',
       align: 'left',
+      filtered: Boolean(urlPreAnnotated),
+      filterDropdownOpen: preAnnotatedDropdownOpen,
+      onFilterDropdownOpenChange: setPreAnnotatedDropdownOpen,
+      filterIcon: (filtered) => (
+        <Tooltip title={t('filterPreAnnotatedTitle') ?? undefined}>
+          <SearchTriggerIcon $active={filtered} aria-label={t('filterPreAnnotatedTitle') ?? 'Filter by pre-annotation'}>
+            <FilterOutlined />
+          </SearchTriggerIcon>
+        </Tooltip>
+      ),
+      filterDropdown: ({ close }) => (
+        <TriageMenuWrapper>
+          {[
+            { key: '' as const, label: t('filterAll') },
+            { key: 'true' as const, label: t('preAnnotatedYes') },
+            { key: 'false' as const, label: t('preAnnotatedNo') },
+          ].map((opt) => (
+            <TriageOptionButton
+              key={opt.key || 'all'}
+              type="button"
+              $active={urlPreAnnotated === opt.key}
+              onClick={() => {
+                handlePreAnnotatedFilter(opt.key);
+                close();
+              }}
+            >
+              <span>{opt.label}</span>
+            </TriageOptionButton>
+          ))}
+        </TriageMenuWrapper>
+      ),
       render: (value: boolean, record) => {
         const sampleNames = _.get(record, 'sample_names');
 
@@ -393,7 +552,48 @@ const Samples = () => {
       dataIndex: 'state',
       key: 'state',
       align: 'left',
-      width: 90,
+      width: 120,
+      filtered: Boolean(urlState),
+      filterDropdownOpen: stateDropdownOpen,
+      onFilterDropdownOpenChange: setStateDropdownOpen,
+      filterIcon: (filtered) => (
+        <Tooltip title={t('filterStateTitle') ?? undefined}>
+          <SearchTriggerIcon $active={filtered} aria-label={t('filterStateTitle') ?? 'Filter by annotation status'}>
+            <FilterOutlined />
+          </SearchTriggerIcon>
+        </Tooltip>
+      ),
+      filterDropdown: ({ close }) => (
+        <TriageMenuWrapper>
+          <TriageOptionButton
+            type="button"
+            $active={urlState === ''}
+            onClick={() => {
+              handleStateFilter('');
+              close();
+            }}
+          >
+            <span>{t('filterAll')}</span>
+          </TriageOptionButton>
+          {[
+            { key: SampleState.NEW, status: 'new' as const },
+            { key: SampleState.DONE, status: 'done' as const },
+            { key: SampleState.SKIPPED, status: 'skipped' as const },
+          ].map((opt) => (
+            <TriageOptionButton
+              key={opt.key}
+              type="button"
+              $active={urlState === opt.key}
+              onClick={() => {
+                handleStateFilter(opt.key);
+                close();
+              }}
+            >
+              <TaskStatusComponent status={opt.status} />
+            </TriageOptionButton>
+          ))}
+        </TriageMenuWrapper>
+      ),
       render: (text, record) => {
         if ((record as PreAnnotationFileResponse).sample_names) {
           return '-';
@@ -629,7 +829,7 @@ const Samples = () => {
   }, [task?.media_type]);
 
   const filteredPreAnnotations = useMemo(() => {
-    if (!preAnnotations) {
+    if (!preAnnotations || urlState || urlPreAnnotated === 'false') {
       return [];
     }
     if (!urlFilename) {
@@ -639,13 +839,26 @@ const Samples = () => {
     return preAnnotations.filter((item: PreAnnotationFileResponse) =>
       (item.filename ?? '').toLowerCase().includes(keyword),
     );
-  }, [preAnnotations, urlFilename]);
+  }, [preAnnotations, urlFilename, urlPreAnnotated, urlState]);
 
   const data = useMemo(() => {
     return [...filteredPreAnnotations, ...(samples ?? [])];
   }, [filteredPreAnnotations, samples]);
 
   const matchedCount = (metaData?.total ?? 0) + filteredPreAnnotations.length;
+
+  const stateChipLabel = useMemo(() => {
+    if (urlState === SampleState.DONE) {
+      return t('annotated');
+    }
+    if (urlState === SampleState.NEW) {
+      return t('new');
+    }
+    if (urlState === SampleState.SKIPPED) {
+      return t('skipped');
+    }
+    return '';
+  }, [t, urlState]);
 
   const handleBatchDelete = useCallback(async () => {
     const selectedRecords = data.filter((record) => selectedSampleIds.includes(record.id));
@@ -690,30 +903,60 @@ const Samples = () => {
             onRow={onRow}
             onChange={handleTableChange}
             title={
-              urlFilename
+              hasActiveFilters
                 ? () => (
                     <FlexLayout justify="space-between" items="center" gap="0.75rem">
-                      <FlexLayout items="center" gap="0.5rem" style={{ minWidth: 0 }}>
-                        <SearchOutlined style={{ color: 'var(--color-primary)' }} />
+                      <FlexLayout items="center" gap="0.5rem" style={{ minWidth: 0, flexWrap: 'wrap' }}>
+                        <FilterOutlined style={{ color: 'var(--color-primary)' }} />
                         <span style={{ color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
-                          {t('filenameFilterLabel')}
+                          {t('activeFiltersLabel')}
                         </span>
-                        <Tag
-                          color="processing"
-                          closable
-                          style={{ marginInlineEnd: 0 }}
-                          onClose={(e) => {
-                            e.preventDefault();
-                            handleFilenameSearch('');
-                          }}
-                        >
-                          <FilterKeywordText
-                            title={urlFilename}
-                            onClick={() => handleFilterDropdownOpenChange(true)}
+                        {urlFilename && (
+                          <Tag
+                            color="processing"
+                            closable
+                            style={{ marginInlineEnd: 0 }}
+                            onClose={(e) => {
+                              e.preventDefault();
+                              handleFilenameSearch('');
+                            }}
                           >
-                            {urlFilename}
-                          </FilterKeywordText>
-                        </Tag>
+                            <FilterKeywordText
+                              title={urlFilename}
+                              onClick={() => handleFilterDropdownOpenChange(true)}
+                            >
+                              {urlFilename}
+                            </FilterKeywordText>
+                          </Tag>
+                        )}
+                        {urlState && (
+                          <Tag
+                            color="blue"
+                            closable
+                            style={{ marginInlineEnd: 0 }}
+                            onClose={(e) => {
+                              e.preventDefault();
+                              handleStateFilter('');
+                            }}
+                          >
+                            {t('stateFilterChip', { value: stateChipLabel })}
+                          </Tag>
+                        )}
+                        {urlPreAnnotated && (
+                          <Tag
+                            color="purple"
+                            closable
+                            style={{ marginInlineEnd: 0 }}
+                            onClose={(e) => {
+                              e.preventDefault();
+                              handlePreAnnotatedFilter('');
+                            }}
+                          >
+                            {t('preAnnotatedFilterChip', {
+                              value: urlPreAnnotated === 'true' ? t('preAnnotatedYes') : t('preAnnotatedNo'),
+                            })}
+                          </Tag>
+                        )}
                         <span style={{ color: 'var(--color-text-tertiary)', fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>
                           {t('filenameFilterMatchCount', { count: matchedCount })}
                         </span>
@@ -722,7 +965,7 @@ const Samples = () => {
                         type="link"
                         size="small"
                         style={{ padding: 0, height: 'auto', flexShrink: 0 }}
-                        onClick={() => handleFilenameSearch('')}
+                        onClick={handleClearAllFilters}
                       >
                         {t('clearSearch')}
                       </Button>
@@ -731,14 +974,18 @@ const Samples = () => {
                 : undefined
             }
             locale={
-              urlFilename
+              hasActiveFilters
                 ? {
                     emptyText: (
                       <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description={t('noMatchingSamples', { filename: urlFilename })}
+                        description={
+                          urlFilename && !urlState && !urlPreAnnotated
+                            ? t('noMatchingSamples', { filename: urlFilename })
+                            : t('noFilteredSamples')
+                        }
                       >
-                        <Button type="link" onClick={() => handleFilenameSearch('')}>
+                        <Button type="link" onClick={handleClearAllFilters}>
                           {t('clearSearch')}
                         </Button>
                       </Empty>

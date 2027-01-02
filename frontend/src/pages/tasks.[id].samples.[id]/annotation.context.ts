@@ -15,6 +15,9 @@ export interface AnnotationContextValue {
   currentEditingUser?: TaskSampleUser;
   taskConnections: TaskSampleUser[];
   wsStatus?: SampleWsStatus;
+  isDirty?: boolean;
+  preAnnotationBadge?: 'ai' | 'file' | null;
+  preAnnotationModel?: string | null;
   onAutoLabelSuccess?: (sampleId: number, preAnnotationId?: number) => void;
   onSampleSaved?: (sampleId: number) => void;
 }

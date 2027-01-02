@@ -10,6 +10,7 @@ from labelu.internal.common import db as db_module
 from labelu.internal.common.security import security
 from labelu.internal.common.error_code import ErrorCode
 from labelu.internal.common.error_code import LabelUException
+from labelu.internal.domain.models.sample import SampleState
 from labelu.internal.domain.models.user import User
 from labelu.internal.dependencies.user import get_current_user
 from labelu.internal.application.service import sample as service
@@ -91,6 +92,14 @@ async def list_by(
         description="Match a literal substring of the sample filename. "
         "An empty value returns all samples.",
     ),
+    state: SampleState | None = Query(
+        default=None,
+        description="Filter samples by annotation state (NEW, DONE, SKIPPED).",
+    ),
+    is_pre_annotated: bool | None = Query(
+        default=None,
+        description="Filter samples by whether they have matching pre-annotations.",
+    ),
     sort: Union[str, None] = Query(
         default=None,
         pattern=r"^(annotated_count|state|inner_id|updated_at):(desc|asc)"
@@ -120,6 +129,8 @@ async def list_by(
         size=size,
         sorting=sort,
         filename=filename,
+        state=state.value if state is not None else None,
+        is_pre_annotated=is_pre_annotated,
         current_user=current_user,
     )
 
