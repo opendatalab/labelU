@@ -116,11 +116,18 @@ jobs:
         id: prepare
         env:
           SHORT_SHA: ${{ steps.pr.outputs.short_sha }}
+          SAME_REPO: ${{ steps.pr.outputs.same_repo }}
         run: |
           set -euo pipefail
           mkdir -p pr-src/preview_helpers
-          cp trusted/scripts/seed_preview.py pr-src/preview_helpers/seed_preview.py
-          cp trusted/docker/preview-entrypoint.sh pr-src/preview_helpers/preview-entrypoint.sh
+          if [ "$SAME_REPO" = "true" ]; then
+            HELPER_SRC="pr-src"
+          else
+            HELPER_SRC="trusted"
+          fi
+          cp "${HELPER_SRC}/scripts/seed_preview.py" pr-src/preview_helpers/seed_preview.py
+          cp "${HELPER_SRC}/scripts/mock_model_server.py" pr-src/preview_helpers/mock_model_server.py
+          cp "${HELPER_SRC}/docker/preview-entrypoint.sh" pr-src/preview_helpers/preview-entrypoint.sh
           echo "source_label=in-repo (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
 
       - name: Log in to docker.shlab.tech
@@ -196,7 +203,8 @@ jobs:
               `| **Preview URL** | ${previewUrl} |`,
               `| **API Docs (Swagger)** | ${previewUrl}/docs |`,
               `| **Demo Account** | \`demo@example.com\` / \`Demo123456\` |`,
-              `| **Pre-seeded Tasks** | \`[Preview] Image Annotation Demo\` (4 samples), \`[Preview] Audio Annotation Demo\` (4 samples) |`,
+              `| **Pre-seeded Tasks** | \`[Preview] Image Annotation Demo\` (5 samples + \`.jsonl\` pre-annotation), \`[Preview] Audio Annotation Demo\` (4 samples), \`[Preview] Video Annotation Demo\` (3 MP4 clips) |`,
+              `| **AI Auto-Label** | Enabled via local preview mock server (\`labelu-preview-mock-v1\`) |`,
               `| **Commit** | \`${shortSha}\` |`,
               `| **Frontend Bundle** | Built from PR \`frontend/\` (\`${frontendSource}\`) |`,
               '',

@@ -10,5 +10,20 @@
   "batchDeleteConfirm": "确定删除选中的 {{total}} 个文件？",
   "filesDeleted": "成功删除 {{total}} 个文件",
   "wsDisconnected": "协作连接断开",
-  "wsDisconnectedTip": "实时协作连接已断开，不影响保存标注，正在尝试自动重连。"
+  "wsDisconnectedTip": "实时协作连接已断开，不影响保存标注，正在尝试自动重连。",
+  "filterAll": "全部",
+  "filterStateTitle": "按标注状态筛选",
+  "filterPreAnnotatedTitle": "按预标注筛选",
+  "preAnnotatedYes": "有预标注",
+  "preAnnotatedNo": "无预标注",
+  "activeFiltersLabel": "当前筛选：",
+  "noFilteredSamples": "未找到符合当前筛选条件的样本",
+  "stateFilterChip": "状态：{{value}}",
+  "preAnnotatedFilterChip": "预标注：{{value}}",
+  "unsavedChanges": "未保存",
+  "unsavedChangesTip": "有未保存的标注更改，按 Ctrl+S 或点击保存",
+  "aiPreAnnotationBadge": "AI 预标注",
+  "aiPreAnnotationBadgeTip": "已加载 AI 预标注（{{model}}），审核后保存生效。",
+  "preAnnotationBadge": "预标注",
+  "preAnnotationBadgeTip": "已加载该样本的预标注结果，审核后保存生效。"
 }

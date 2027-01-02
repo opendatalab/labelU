@@ -2,11 +2,12 @@ from datetime import datetime
 from typing import Any, Dict, List, Union
 
 
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import and_, case, exists, func, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from fastapi.encoders import jsonable_encoder
 
 from labelu.internal.domain.models.attachment import TaskAttachment
+from labelu.internal.domain.models.pre_annotation import TaskPreAnnotation
 from labelu.internal.domain.models.sample import SampleState
 from labelu.internal.domain.models.sample import TaskSample
 
@@ -38,7 +39,29 @@ def _build_keyset_predicate(sort_keys, anchor_values, is_before: bool):
     return or_(*branches) if branches else None
 
 
-def _sample_filters(task_id: int | None, filename: str | None):
+def _pre_annotation_exists_for_attachment():
+    return exists().where(
+        and_(
+            TaskPreAnnotation.deleted_at.is_(None),
+            TaskPreAnnotation.task_id == TaskSample.task_id,
+            TaskAttachment.filename.isnot(None),
+            or_(
+                TaskPreAnnotation.sample_name == TaskAttachment.filename,
+                and_(
+                    func.length(TaskAttachment.filename) > 9,
+                    TaskPreAnnotation.sample_name == func.substr(TaskAttachment.filename, 10),
+                ),
+            ),
+        )
+    )
+
+
+def _sample_filters(
+    task_id: int | None,
+    filename: str | None,
+    state: str | None = None,
+    is_pre_annotated: bool | None = None,
+):
     filters = [TaskSample.deleted_at.is_(None)]
     if task_id is not None:
         filters.append(TaskSample.task_id == task_id)
@@ -48,6 +71,12 @@ def _sample_filters(task_id: int | None, filename: str | None):
                 TaskAttachment.filename.icontains(filename, autoescape=True)
             )
         )
+    if state is not None:
+        filters.append(TaskSample.state == state)
+    if is_pre_annotated is True:
+        filters.append(TaskSample.file.has(_pre_annotation_exists_for_attachment()))
+    elif is_pre_annotated is False:
+        filters.append(~TaskSample.file.has(_pre_annotation_exists_for_attachment()))
     return filters
 
 
@@ -60,8 +89,15 @@ def list_by(
     size: int,
     sorting: Union[str, None],
     filename: str | None = None,
+    state: str | None = None,
+    is_pre_annotated: bool | None = None,
 ) -> List[TaskSample]:
-    query_filter = _sample_filters(task_id, filename)
+    query_filter = _sample_filters(
+        task_id,
+        filename,
+        state=state,
+        is_pre_annotated=is_pre_annotated,
+    )
 
     # case when for state enum
     whens = {state.value: index for index, state in enumerate(SampleState)}
@@ -199,8 +235,25 @@ def delete(db: Session, sample_ids: List[int]) -> None:
         )
 
 
-def count(db: Session, task_id: int | None, filename: str | None = None) -> int:
-    return db.query(TaskSample).filter(*_sample_filters(task_id, filename)).count()
+def count(
+    db: Session,
+    task_id: int | None,
+    filename: str | None = None,
+    state: str | None = None,
+    is_pre_annotated: bool | None = None,
+) -> int:
+    return (
+        db.query(TaskSample)
+        .filter(
+            *_sample_filters(
+                task_id,
+                filename,
+                state=state,
+                is_pre_annotated=is_pre_annotated,
+            )
+        )
+        .count()
+    )
 
 
 def statics(

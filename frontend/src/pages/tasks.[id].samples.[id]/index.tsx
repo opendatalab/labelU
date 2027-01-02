@@ -41,6 +41,37 @@ export const audioAnnotationRef = createRef<AudioAndVideoAnnotatorRef>();
 const PREVIEW_OFFSET_TOP = 102;
 const OFFSET_TOP = 158;
 
+function serializeAnnotationsSnapshot(annotations: Record<string, any> | undefined): string {
+  if (!annotations || typeof annotations !== 'object') {
+    return '{}';
+  }
+
+  const normalized: Record<string, any[]> = {};
+  const keys = Object.keys(annotations).sort();
+  for (const key of keys) {
+    const items = annotations[key];
+    if (!Array.isArray(items) || items.length === 0) {
+      continue;
+    }
+
+    normalized[key] = items
+      .map((item) => {
+        if (!item || typeof item !== 'object') {
+          return item;
+        }
+        const { visible: _visible, ...rest } = item;
+        return rest;
+      })
+      .sort((a, b) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
+  }
+
+  try {
+    return JSON.stringify(normalized);
+  } catch {
+    return '{}';
+  }
+}
+
 const AnnotationPage = () => {
   const routeParams = useParams();
   const { task } = useRouteLoaderData('task') as TaskLoaderResult;
@@ -51,18 +82,46 @@ const AnnotationPage = () => {
     sampleId: number;
     preAnnotationId?: number;
   } | null>(null);
+  const [committedSampleId, setCommittedSampleId] = useState<number | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const baselineSnapshotRef = useRef<string | null>(null);
+  const dirtyCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const readCurrentAnnotationsSnapshot = useCallback(() => {
+    if (task?.media_type === MediaType.IMAGE) {
+      return serializeAnnotationsSnapshot(imageAnnotationRef.current?.getAnnotations());
+    }
+    if (task?.media_type === MediaType.VIDEO) {
+      return serializeAnnotationsSnapshot(videoAnnotationRef.current?.getAnnotations());
+    }
+    if (task?.media_type === MediaType.AUDIO) {
+      return serializeAnnotationsSnapshot(audioAnnotationRef.current?.getAnnotations());
+    }
+    return '{}';
+  }, [task?.media_type]);
 
   useEffect(() => {
     setAppliedAutoLabel((prev) => (prev && prev.sampleId === sample?.data?.id ? prev : null));
+    setCommittedSampleId((prev) => (prev === sample?.data?.id ? prev : null));
+    setIsDirty(false);
+    baselineSnapshotRef.current = null;
   }, [sample?.data?.id]);
 
   const handleAutoLabelSuccess = useCallback((targetSampleId: number, preAnnotationId?: number) => {
     setAppliedAutoLabel({ sampleId: targetSampleId, preAnnotationId });
+    setCommittedSampleId((prev) => (prev === targetSampleId ? null : prev));
+    setIsDirty(true);
   }, []);
 
-  const handleSampleSaved = useCallback((savedSampleId: number) => {
-    setAppliedAutoLabel((prev) => (prev?.sampleId === savedSampleId ? null : prev));
-  }, []);
+  const handleSampleSaved = useCallback(
+    (savedSampleId: number) => {
+      setAppliedAutoLabel((prev) => (prev?.sampleId === savedSampleId ? null : prev));
+      setCommittedSampleId(savedSampleId);
+      baselineSnapshotRef.current = readCurrentAnnotationsSnapshot();
+      setIsDirty(false);
+    },
+    [readCurrentAnnotationsSnapshot],
+  );
 
   const activePreAnnotation = useMemo(() => {
     const list = preAnnotation?.data;
@@ -235,6 +294,45 @@ const AnnotationPage = () => {
     />
   );
 
+  const preAnnotationMeta = useMemo(() => {
+    if (!activePreAnnotation) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(_.get(activePreAnnotation, 'data', 'null'));
+      return parsed?.meta ?? null;
+    } catch {
+      return null;
+    }
+  }, [activePreAnnotation]);
+
+  const isAutoLabelAppliedForCurrentSample = Boolean(
+    appliedAutoLabel &&
+      appliedAutoLabel.sampleId === sample?.data?.id &&
+      (!appliedAutoLabel.preAnnotationId || activePreAnnotation?.id === appliedAutoLabel.preAnnotationId),
+  );
+  const effectivePreAnnotations =
+    sample.data.state === SampleState.NEW || isAutoLabelAppliedForCurrentSample ? preAnnotations : undefined;
+
+  const hasVisiblePreAnnotations = useMemo(() => {
+    if (!effectivePreAnnotations || typeof effectivePreAnnotations !== 'object') {
+      return false;
+    }
+
+    return Object.values(effectivePreAnnotations).some((items) => Array.isArray(items) && items.length > 0);
+  }, [effectivePreAnnotations]);
+
+  const preAnnotationBadge = useMemo<'ai' | 'file' | null>(() => {
+    if (!hasVisiblePreAnnotations || committedSampleId === sample?.data?.id) {
+      return null;
+    }
+
+    return preAnnotationMeta?.source_type === 'ai_generated' ? 'ai' : 'file';
+  }, [committedSampleId, hasVisiblePreAnnotations, preAnnotationMeta?.source_type, sample?.data?.id]);
+
+  const preAnnotationModel = preAnnotationMeta?.model ? String(preAnnotationMeta.model) : null;
+
   const annotationContextValue = useMemo(() => {
     return {
       samples,
@@ -243,6 +341,9 @@ const AnnotationPage = () => {
       task,
       currentEditingUser: currentSampleConns[0],
       wsStatus,
+      isDirty,
+      preAnnotationBadge,
+      preAnnotationModel,
       onAutoLabelSuccess: handleAutoLabelSuccess,
       onSampleSaved: handleSampleSaved,
       isEnd: totalCount === samples.length,
@@ -251,6 +352,9 @@ const AnnotationPage = () => {
     currentSampleConns,
     handleAutoLabelSuccess,
     handleSampleSaved,
+    isDirty,
+    preAnnotationBadge,
+    preAnnotationModel,
     samples,
     setSamples,
     task,
@@ -364,14 +468,74 @@ const AnnotationPage = () => {
   }, [currentTool, labelMapping]);
 
   const disabled = isLockedByOther;
+  const noSave = !!searchParams.get('noSave');
 
-  const isAutoLabelAppliedForCurrentSample = Boolean(
-    appliedAutoLabel &&
-      appliedAutoLabel.sampleId === sample?.data?.id &&
-      (!appliedAutoLabel.preAnnotationId || activePreAnnotation?.id === appliedAutoLabel.preAnnotationId),
-  );
-  const effectivePreAnnotations =
-    sample.data.state === SampleState.NEW || isAutoLabelAppliedForCurrentSample ? preAnnotations : undefined;
+  // Capture clean post-hydration snapshot whenever the active sample resets
+  useEffect(() => {
+    if (isAutoLabelAppliedForCurrentSample) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      baselineSnapshotRef.current = readCurrentAnnotationsSnapshot();
+      setIsDirty(false);
+    }, 180);
+
+    return () => clearTimeout(timer);
+  }, [editingSample, effectivePreAnnotations, isAutoLabelAppliedForCurrentSample, readCurrentAnnotationsSnapshot, sample?.data?.id]);
+
+  // Track edits across canvas, timeline, and portaled attribute/global inputs
+  useEffect(() => {
+    if (noSave || disabled || sample?.data?.state === SampleState.SKIPPED) {
+      return;
+    }
+
+    const scheduleCheck = () => {
+      if (dirtyCheckTimerRef.current) {
+        clearTimeout(dirtyCheckTimerRef.current);
+      }
+      dirtyCheckTimerRef.current = setTimeout(() => {
+        if (baselineSnapshotRef.current === null) {
+          return;
+        }
+        const currentSnapshot = readCurrentAnnotationsSnapshot();
+        setIsDirty(currentSnapshot !== baselineSnapshotRef.current);
+      }, 200);
+    };
+
+    document.addEventListener('pointerup', scheduleCheck, true);
+    document.addEventListener('keyup', scheduleCheck, true);
+    document.addEventListener('input', scheduleCheck, true);
+    document.addEventListener('change', scheduleCheck, true);
+    document.addEventListener('click', scheduleCheck, true);
+
+    return () => {
+      document.removeEventListener('pointerup', scheduleCheck, true);
+      document.removeEventListener('keyup', scheduleCheck, true);
+      document.removeEventListener('input', scheduleCheck, true);
+      document.removeEventListener('change', scheduleCheck, true);
+      document.removeEventListener('click', scheduleCheck, true);
+      if (dirtyCheckTimerRef.current) {
+        clearTimeout(dirtyCheckTimerRef.current);
+        dirtyCheckTimerRef.current = null;
+      }
+    };
+  }, [disabled, noSave, readCurrentAnnotationsSnapshot, sample?.data?.state]);
+
+  // Warn before closing/reloading tab with unsaved changes
+  useEffect(() => {
+    if (!isDirty || noSave || disabled || sample?.data?.state === SampleState.SKIPPED) {
+      return;
+    }
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [disabled, isDirty, noSave, sample?.data?.state]);
 
   if (task?.media_type === MediaType.IMAGE) {
     content = (

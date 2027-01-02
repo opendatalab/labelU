@@ -29,6 +29,10 @@ export function successHandler(response: AxiosResponse<any>) {
 }
 
 async function errorHandler(error: AxiosError) {
+  if ((error.config as any)?.silent) {
+    return Promise.reject(error);
+  }
+
   let data = get(error, 'response.data');
   let errMsgFromServer = get(error, 'response.data.msg');
   let errCode = get(error, 'response.data.err_code');

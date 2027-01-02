@@ -5,6 +5,7 @@ import { getTaskList, getTask } from '@/api/services/task';
 import queryClient from '@/api/queryClient';
 import { getSamples } from '@/api/services/samples';
 import type { ListByApiV1TasksTaskIdSamplesGetParams, SampleListResponse, TaskResponseWithStatics } from '@/api/types';
+import { SampleState } from '@/api/types';
 import type { ToolsConfigState } from '@/types/toolConfig';
 import { preAnnotationKey } from '@/api/queryKeyFactories/preAnnotation';
 import { getPreAnnotationFiles } from '@/api/services/preAnnotations';
@@ -66,6 +67,22 @@ export async function taskLoader({ params, request }: LoaderFunctionArgs) {
     }
   }
 
+  const rawState = searchParams.get('state');
+  if (rawState && Object.values(SampleState).includes(rawState as SampleState)) {
+    queryParams.state = rawState as SampleState;
+  } else {
+    delete queryParams.state;
+  }
+
+  const rawPreAnnotated = searchParams.get('is_pre_annotated');
+  if (rawPreAnnotated === 'true') {
+    queryParams.is_pre_annotated = true;
+  } else if (rawPreAnnotated === 'false') {
+    queryParams.is_pre_annotated = false;
+  } else {
+    delete queryParams.is_pre_annotated;
+  }
+
   // task page
   if (params.taskId && !params.sampleId && !queryParams.size) {
     queryParams.size = 10;
@@ -83,6 +100,8 @@ export async function taskLoader({ params, request }: LoaderFunctionArgs) {
     const preAnnotationParams = { ...queryParams };
     delete preAnnotationParams.sort;
     delete preAnnotationParams.filename;
+    delete preAnnotationParams.state;
+    delete preAnnotationParams.is_pre_annotated;
 
     result.preAnnotations = await queryClient.fetchQuery({
       queryKey: preAnnotationQueryKey,

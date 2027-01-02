@@ -64,8 +64,18 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   const revalidator = useRevalidator();
   const taskId = routeParams.taskId;
   const sampleId = routeParams.sampleId;
-  const { samples, setSamples, task, currentEditingUser, wsStatus, onAutoLabelSuccess, onSampleSaved } =
-    useContext(AnnotationContext);
+  const {
+    samples,
+    setSamples,
+    task,
+    currentEditingUser,
+    wsStatus,
+    isDirty,
+    preAnnotationBadge,
+    preAnnotationModel,
+    onAutoLabelSuccess,
+    onSampleSaved,
+  } = useContext(AnnotationContext);
   const sampleIndex = _.findIndex(samples, (sample: SampleResponse) => sample.id === +sampleId!);
   const isLastSample = _.findIndex(samples, { id: +sampleId! }) === samples.length - 1;
   const isFirstSample = _.findIndex(samples, { id: +sampleId! }) === 0;
@@ -547,6 +557,42 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   return (
     <FlexLayout items="center" gap=".5rem">
       <FlexLayout items="center" gap=".5rem">
+        {preAnnotationBadge === 'ai' && (
+          <Tooltip
+            title={
+              t('aiPreAnnotationBadgeTip', { model: preAnnotationModel || 'AI' }) ?? undefined
+            }
+            placement="bottom"
+          >
+            <Tag color="purple" style={{ marginInlineEnd: 0 }}>
+              {t('aiPreAnnotationBadge')}
+            </Tag>
+          </Tooltip>
+        )}
+        {preAnnotationBadge === 'file' && (
+          <Tooltip title={t('preAnnotationBadgeTip') ?? undefined} placement="bottom">
+            <Tag color="processing" style={{ marginInlineEnd: 0 }}>
+              {t('preAnnotationBadge')}
+            </Tag>
+          </Tooltip>
+        )}
+        {isDirty && canEditCurrentSample && !isSampleSkipped && (
+          <Tooltip title={t('unsavedChangesTip') ?? undefined} placement="bottom">
+            <Tag
+              color="gold"
+              style={{ marginInlineEnd: 0, cursor: 'pointer' }}
+              onClick={() => {
+                saveCurrentSample().then((didSave) => {
+                  if (didSave) {
+                    message.success(t('saved'));
+                  }
+                });
+              }}
+            >
+              {t('unsavedChanges')}
+            </Tag>
+          </Tooltip>
+        )}
         {wsStatus === 'disconnected' && (
           <Tooltip title={t('wsDisconnectedTip') ?? undefined} placement="bottom">
             <Tag color="warning" style={{ marginInlineEnd: 0 }}>

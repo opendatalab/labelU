@@ -108,6 +108,19 @@ export async function getAutoLabelJobStatus(taskId: number, jobId: number): Prom
   return await request.get(`/v1/tasks/${taskId}/auto_label_job/${jobId}`);
 }
 
+export async function getActiveAutoLabelJob(
+  taskId: number,
+): Promise<{ data: AutoLabelJobResponse | null } | null> {
+  try {
+    return await request.get(`/v1/tasks/${taskId}/auto_label_job`, {
+      // @ts-ignore suppress global error notification if endpoint returns 404/405
+      silent: true,
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function outputSample(taskId: number, sampleIds: number[], activeTxt: ExportType) {
   // 1. Create export job
   const jobRes = await request.post(
