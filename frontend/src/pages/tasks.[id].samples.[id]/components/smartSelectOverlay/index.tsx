@@ -59,6 +59,13 @@ const FloatingBar = styled.div`
   backdrop-filter: blur(6px);
   max-width: calc(100% - 24px);
   cursor: default;
+
+  .ant-btn:disabled,
+  .ant-btn[disabled] {
+    color: rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
 `;
 
 const HintText = styled.span`
@@ -158,13 +165,18 @@ const SmartSelectOverlay: React.FC<SmartSelectOverlayProps> = ({
     clearPromptState();
   }, [sampleId, active, clearPromptState]);
 
-  // Keep SVG coordinates synchronized on window resize / container resize / canvas zoom
+  // Keep SVG coordinates synchronized on zoom, pan, fit/1:1, background load, and resize
   useEffect(() => {
     if (!active) {
       return;
     }
 
     const bump = () => setViewportTick((v) => v + 1);
+    const engineEvents = ['__zoom__', '__axis_change__', '__pan__', 'backgroundImageLoaded'];
+    if (typeof engine?.on === 'function') {
+      engineEvents.forEach((evt) => engine.on(evt, bump));
+    }
+
     window.addEventListener('resize', bump);
     const container: HTMLElement | null = engine?.container ?? null;
     let resizeObserver: ResizeObserver | null = null;
@@ -173,6 +185,9 @@ const SmartSelectOverlay: React.FC<SmartSelectOverlayProps> = ({
       resizeObserver.observe(container);
     }
     return () => {
+      if (typeof engine?.off === 'function') {
+        engineEvents.forEach((evt) => engine.off(evt, bump));
+      }
       window.removeEventListener('resize', bump);
       resizeObserver?.disconnect();
     };
@@ -191,11 +206,23 @@ const SmartSelectOverlay: React.FC<SmartSelectOverlayProps> = ({
       const offsetY = clientY - rect.top;
       const safeX = typeof axis.getSafeX === 'function' ? axis.getSafeX(offsetX) : offsetX;
       const safeY = typeof axis.getSafeY === 'function' ? axis.getSafeY(offsetY) : offsetY;
-      const orig = axis.getOriginalCoord({ x: safeX, y: safeY });
+      const canvasPt = axis.getOriginalCoord({ x: safeX, y: safeY });
+      if (!canvasPt || !Number.isFinite(canvasPt.x) || !Number.isFinite(canvasPt.y)) {
+        return null;
+      }
+      const orig =
+        typeof axis.convertCanvasCoordinate === 'function' ? axis.convertCanvasCoordinate(canvasPt) : canvasPt;
       if (!orig || !Number.isFinite(orig.x) || !Number.isFinite(orig.y)) {
         return null;
       }
-      return { x: Math.round(orig.x * 100) / 100, y: Math.round(orig.y * 100) / 100 };
+      let x = Math.round(orig.x * 100) / 100;
+      let y = Math.round(orig.y * 100) / 100;
+      const img = engine?.backgroundRenderer?.image;
+      if (img?.width && img?.height) {
+        x = Math.max(0, Math.min(img.width, x));
+        y = Math.max(0, Math.min(img.height, y));
+      }
+      return { x, y };
     },
     [engine],
   );
@@ -206,7 +233,9 @@ const SmartSelectOverlay: React.FC<SmartSelectOverlayProps> = ({
       if (!axis || typeof axis.getScaledCoord !== 'function') {
         return pt;
       }
-      return axis.getScaledCoord(pt);
+      const canvasPt =
+        typeof axis.convertSourceCoordinate === 'function' ? axis.convertSourceCoordinate(pt) : pt;
+      return axis.getScaledCoord(canvasPt);
     },
     [engine],
   );
