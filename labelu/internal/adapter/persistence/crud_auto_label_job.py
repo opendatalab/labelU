@@ -3,6 +3,9 @@ from sqlalchemy.orm import Session
 from labelu.internal.domain.models.auto_label_job import AutoLabelJob, AutoLabelStatus
 
 
+ACTIVE_STATUSES = (AutoLabelStatus.PENDING.value, AutoLabelStatus.PROCESSING.value, "RUNNING")
+
+
 def create(db: Session, task_id: int, user_id: int, sample_count: int, filter_by_labels: bool) -> AutoLabelJob:
     job = AutoLabelJob(
         task_id=task_id,
@@ -18,6 +21,27 @@ def create(db: Session, task_id: int, user_id: int, sample_count: int, filter_by
 
 def get(db: Session, job_id: int) -> Optional[AutoLabelJob]:
     return db.query(AutoLabelJob).filter(AutoLabelJob.id == job_id).first()
+
+
+def get_active_by_task(db: Session, task_id: int) -> Optional[AutoLabelJob]:
+    return (
+        db.query(AutoLabelJob)
+        .filter(
+            AutoLabelJob.task_id == task_id,
+            AutoLabelJob.status.in_(ACTIVE_STATUSES),
+        )
+        .order_by(AutoLabelJob.id.desc())
+        .first()
+    )
+
+
+def get_latest_by_task(db: Session, task_id: int) -> Optional[AutoLabelJob]:
+    return (
+        db.query(AutoLabelJob)
+        .filter(AutoLabelJob.task_id == task_id)
+        .order_by(AutoLabelJob.id.desc())
+        .first()
+    )
 
 
 def update_status(db: Session, job: AutoLabelJob, status: str, **kwargs) -> AutoLabelJob:

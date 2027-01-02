@@ -224,6 +224,23 @@ async def create_auto_label_job(
 
 
 @router.get(
+    "/{task_id}/auto_label_job",
+    response_model=OkResp[Union[AutoLabelJobResponse, None]],
+    status_code=status.HTTP_200_OK,
+)
+async def get_task_auto_label_job(
+    task_id: int,
+    authorization: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(db_module.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = auto_label_service.get_task_batch_job(
+        db=db, task_id=task_id, current_user=current_user
+    )
+    return OkResp[Union[AutoLabelJobResponse, None]](data=data)
+
+
+@router.get(
     "/{task_id}/auto_label_job/{job_id}",
     response_model=OkResp[AutoLabelJobResponse],
     status_code=status.HTTP_200_OK,

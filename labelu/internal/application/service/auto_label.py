@@ -1,8 +1,10 @@
 import asyncio
 import json
+import math
+import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 from fastapi import status
@@ -25,6 +27,50 @@ from labelu.internal.domain.models.user import User
 
 
 SUPPORTED_IMAGE_TOOLS = {"rectTool", "polygonTool", "pointTool", "lineTool"}
+
+_TASK_JOB_LOCK = threading.Lock()
+_ACTIVE_TASK_JOBS: dict[int, int] = {}
+
+
+def _invalid_response(detail: str) -> LabelUException:
+    return LabelUException(
+        code=ErrorCode.CODE_56005_AUTO_LABEL_INVALID_RESPONSE,
+        message=detail,
+        status_code=status.HTTP_502_BAD_GATEWAY,
+    )
+
+
+def _as_finite_float(value: Any, field_name: str, tool_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _invalid_response(
+            f"AI model returned invalid numeric field '{field_name}' for {tool_name}"
+        )
+    fval = float(value)
+    if not math.isfinite(fval):
+        raise _invalid_response(
+            f"AI model returned non-finite field '{field_name}' for {tool_name}"
+        )
+    return fval
+
+
+def _validate_points(raw_points: Any, tool_name: str) -> list[dict[str, float]]:
+    if not isinstance(raw_points, list):
+        raise _invalid_response(
+            f"AI model returned non-list points payload for {tool_name}"
+        )
+    points: list[dict[str, float]] = []
+    for pt in raw_points:
+        if not isinstance(pt, dict) or "x" not in pt or "y" not in pt:
+            raise _invalid_response(
+                f"AI model returned malformed point entry for {tool_name}"
+            )
+        points.append(
+            {
+                "x": _as_finite_float(pt["x"], "points[].x", tool_name),
+                "y": _as_finite_float(pt["y"], "points[].y", tool_name),
+            }
+        )
+    return points
 
 
 def _parse_task_config(raw_config: str | dict | None) -> dict[str, Any]:
@@ -110,9 +156,21 @@ def _is_ai_generated(pre_annotation: TaskPreAnnotation) -> bool:
         return False
 
 
-def _normalize_single_result(tool_name: str, item: dict[str, Any], order: int) -> dict[str, Any]:
+def _normalize_single_result(
+    tool_name: str,
+    item: dict[str, Any],
+    order: int,
+) -> Optional[dict[str, Any]]:
+    if not isinstance(item, dict):
+        raise _invalid_response(f"AI model returned non-object item for {tool_name}")
+
     result_payload = item.get("result", item)
+    if not isinstance(result_payload, dict):
+        raise _invalid_response(f"AI model returned non-object result payload for {tool_name}")
+
     attributes = item.get("attributes") or {}
+    if not isinstance(attributes, dict):
+        raise _invalid_response(f"AI model returned non-object attributes for {tool_name}")
     if item.get("score") is not None:
         attributes = {**attributes, "score": str(item["score"])}
 
@@ -126,58 +184,97 @@ def _normalize_single_result(tool_name: str, item: dict[str, Any], order: int) -
         base["attributes"] = attributes
 
     if tool_name == "rectTool":
+        for req_key in ("x", "y", "width", "height"):
+            if req_key not in result_payload:
+                raise _invalid_response(
+                    f"AI model response missing required '{req_key}' field for rectTool"
+                )
         return {
             **base,
-            "x": result_payload["x"],
-            "y": result_payload["y"],
-            "width": result_payload["width"],
-            "height": result_payload["height"],
+            "x": _as_finite_float(result_payload["x"], "x", tool_name),
+            "y": _as_finite_float(result_payload["y"], "y", tool_name),
+            "width": _as_finite_float(result_payload["width"], "width", tool_name),
+            "height": _as_finite_float(result_payload["height"], "height", tool_name),
         }
 
     if tool_name == "polygonTool":
+        raw_points = result_payload.get("points")
+        if raw_points is None:
+            raw_points = result_payload.get("pointList")
+        if raw_points is None:
+            return None
+        points = _validate_points(raw_points, tool_name)
+        if len(points) < 3:
+            return None
         return {
             **base,
             "type": result_payload.get("type", "line"),
-            "points": result_payload.get("points") or result_payload.get("pointList") or [],
+            "points": points,
         }
 
     if tool_name == "lineTool":
+        raw_points = result_payload.get("points")
+        if raw_points is None:
+            raw_points = result_payload.get("pointList")
+        if raw_points is None:
+            return None
+        points = _validate_points(raw_points, tool_name)
+        if len(points) < 2:
+            return None
         return {
             **base,
             "type": result_payload.get("type", "line"),
-            "points": result_payload.get("points") or result_payload.get("pointList") or [],
+            "points": points,
         }
 
     if tool_name == "pointTool":
+        for req_key in ("x", "y"):
+            if req_key not in result_payload:
+                raise _invalid_response(
+                    f"AI model response missing required '{req_key}' field for pointTool"
+                )
         return {
             **base,
-            "x": result_payload["x"],
-            "y": result_payload["y"],
+            "x": _as_finite_float(result_payload["x"], "x", tool_name),
+            "y": _as_finite_float(result_payload["y"], "y", tool_name),
         }
 
-    raise LabelUException(
-        code=ErrorCode.CODE_56005_AUTO_LABEL_INVALID_RESPONSE,
-        status_code=status.HTTP_502_BAD_GATEWAY,
-    )
+    raise _invalid_response(f"AI model returned an unsupported tool type: {tool_name}")
 
 
 def _normalize_results(model_data: dict[str, Any], sample_name: str, task_config: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(model_data, dict):
+        raise _invalid_response("AI model response must be a JSON object")
+
     results = model_data.get("results", [])
     flattened: list[tuple[str, dict[str, Any]]] = []
     if isinstance(results, dict):
         for tool_name, items in results.items():
-            for item in items or []:
+            if items is None:
+                continue
+            if not isinstance(items, list):
+                raise _invalid_response(f"AI model results for {tool_name} must be a list")
+            for item in items:
                 flattened.append((tool_name, item))
-    else:
+    elif isinstance(results, list):
         for item in results:
+            if not isinstance(item, dict):
+                raise _invalid_response("AI model results list entries must be objects")
             flattened.append((item.get("toolName"), item))
+    else:
+        raise _invalid_response("AI model 'results' field must be a list or object")
 
     grouped_annotations: dict[str, dict[str, Any]] = {}
-    for index, (tool_name, item) in enumerate(flattened):
+    order = 0
+    for tool_name, item in flattened:
         if tool_name not in SUPPORTED_IMAGE_TOOLS:
             continue
+        normalized = _normalize_single_result(tool_name, item, order)
+        if normalized is None:
+            continue
+        order += 1
         grouped_annotations.setdefault(tool_name, {"toolName": tool_name, "result": []})
-        grouped_annotations[tool_name]["result"].append(_normalize_single_result(tool_name, item, index))
+        grouped_annotations[tool_name]["result"].append(normalized)
 
     _, config_by_tool = _extract_tool_configs(task_config)
     # Pre-annotation config format: { toolName: [{key, value, color}, ...] }
@@ -197,6 +294,20 @@ def _normalize_results(model_data: dict[str, Any], sample_name: str, task_config
             "warning_message": model_data.get("warning_message"),
         },
     }
+
+
+def _to_job_response(job) -> AutoLabelJobResponse:
+    return AutoLabelJobResponse(
+        id=job.id,
+        task_id=job.task_id,
+        status=job.status,
+        sample_count=job.sample_count or 0,
+        processed_count=job.processed_count or 0,
+        success_count=job.success_count or 0,
+        failed_count=job.failed_count or 0,
+        error_message=job.error_message,
+        created_at=job.created_at,
+    )
 
 
 async def create(
@@ -226,12 +337,7 @@ async def create(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    collaborator_ids = {c.id for c in task.collaborators}
-    if task.created_by != current_user.id and current_user.id not in collaborator_ids:
-        raise LabelUException(
-            code=ErrorCode.CODE_30001_NO_PERMISSION,
-            status_code=status.HTTP_403_FORBIDDEN,
-        )
+    assert_task_access(task, current_user)
 
     if task.media_type != MediaType.IMAGE.value:
         raise LabelUException(
@@ -271,6 +377,7 @@ async def create(
 
     model_payload = _build_model_payload(sample, task, _parse_task_config(task.config), cmd)
     start = time.perf_counter()
+    response = None
     try:
         async with httpx.AsyncClient(timeout=settings.AI_MODEL_TIMEOUT_SECONDS) as client:
             response = await client.post(settings.AI_MODEL_ENDPOINT, json=model_payload)
@@ -284,7 +391,7 @@ async def create(
             model_data = response.json()
     except Exception as exc:
         logger.opt(exception=exc).error("auto label model request failed")
-        detail = response.text if 'response' in dir() and hasattr(response, 'text') else str(exc)
+        detail = response.text if response is not None and hasattr(response, "text") else str(exc)
         raise LabelUException(
             code=ErrorCode.CODE_56003_AUTO_LABEL_MODEL_ERROR,
             message=detail,
@@ -335,6 +442,17 @@ async def create(
 
 
 # ── Batch auto-label ──────────────────────────────────────────────────────────
+
+
+def _schedule_batch_job(
+    job_id: int,
+    task_id: int,
+    sample_ids: list[int],
+    filter_by_labels: bool,
+) -> None:
+    asyncio.get_running_loop().run_in_executor(
+        None, _run_batch_auto_label_sync, job_id, task_id, sample_ids, filter_by_labels
+    )
 
 
 async def create_batch_job(
@@ -388,19 +506,49 @@ async def create_batch_job(
 
     sample_ids = [s.id for s in new_samples]
 
-    with begin_transaction(db):
-        job = crud_auto_label_job.create(
-            db=db,
-            task_id=task_id,
-            user_id=current_user.id,
-            sample_count=len(sample_ids),
-            filter_by_labels=cmd.filter_by_labels,
-        )
-        job_id = job.id
+    with _TASK_JOB_LOCK:
+        active_job_id = _ACTIVE_TASK_JOBS.get(task_id)
+        if active_job_id is not None:
+            raise LabelUException(
+                code=ErrorCode.CODE_56003_AUTO_LABEL_MODEL_ERROR,
+                message=f"An auto-label batch job (id={active_job_id}) is already running for this task",
+                status_code=status.HTTP_409_CONFLICT,
+            )
 
-    asyncio.get_event_loop().run_in_executor(
-        None, _run_batch_auto_label_sync, job_id, task_id, sample_ids, cmd.filter_by_labels
-    )
+        existing_active = crud_auto_label_job.get_active_by_task(db=db, task_id=task_id)
+        if existing_active is not None:
+            raise LabelUException(
+                code=ErrorCode.CODE_56003_AUTO_LABEL_MODEL_ERROR,
+                message=f"An auto-label batch job (id={existing_active.id}) is already running for this task",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        with begin_transaction(db):
+            job = crud_auto_label_job.create(
+                db=db,
+                task_id=task_id,
+                user_id=current_user.id,
+                sample_count=len(sample_ids),
+                filter_by_labels=cmd.filter_by_labels,
+            )
+            job_id = job.id
+            created_at = job.created_at
+        _ACTIVE_TASK_JOBS[task_id] = job_id
+
+    try:
+        _schedule_batch_job(job_id, task_id, sample_ids, cmd.filter_by_labels)
+    except Exception as exc:
+        with _TASK_JOB_LOCK:
+            if _ACTIVE_TASK_JOBS.get(task_id) == job_id:
+                _ACTIVE_TASK_JOBS.pop(task_id, None)
+        try:
+            with begin_transaction(db):
+                crud_auto_label_job.update_status(
+                    db, job, AutoLabelStatus.FAILED.value, error_message=str(exc)
+                )
+        except Exception:
+            logger.error("Failed to mark auto-label job {} as FAILED after schedule error", job_id)
+        raise
 
     return AutoLabelJobResponse(
         id=job_id,
@@ -410,8 +558,28 @@ async def create_batch_job(
         processed_count=0,
         success_count=0,
         failed_count=0,
-        created_at=job.created_at,
+        created_at=created_at,
     )
+
+
+def get_task_batch_job(
+    db: Session, task_id: int, current_user: User
+) -> Optional[AutoLabelJobResponse]:
+    """Return the active batch auto-label job for a task, or the most recent job if none is active."""
+    task = crud_task.get(db=db, task_id=task_id)
+    if not task:
+        raise LabelUException(
+            code=ErrorCode.CODE_50002_TASK_NOT_FOUND,
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    assert_task_access(task, current_user)
+
+    job = crud_auto_label_job.get_active_by_task(db=db, task_id=task_id)
+    if job is None:
+        job = crud_auto_label_job.get_latest_by_task(db=db, task_id=task_id)
+    if job is None:
+        return None
+    return _to_job_response(job)
 
 
 def get_batch_job(
@@ -431,17 +599,7 @@ def get_batch_job(
             code=ErrorCode.CODE_50002_TASK_NOT_FOUND,
             status_code=status.HTTP_404_NOT_FOUND,
         )
-    return AutoLabelJobResponse(
-        id=job.id,
-        task_id=job.task_id,
-        status=job.status,
-        sample_count=job.sample_count or 0,
-        processed_count=job.processed_count or 0,
-        success_count=job.success_count or 0,
-        failed_count=job.failed_count or 0,
-        error_message=job.error_message,
-        created_at=job.created_at,
-    )
+    return _to_job_response(job)
 
 
 def _run_batch_auto_label_sync(job_id: int, task_id: int, sample_ids: list[int], filter_by_labels: bool):
@@ -451,10 +609,14 @@ def _run_batch_auto_label_sync(job_id: int, task_id: int, sample_ids: list[int],
     db = SessionLocal()
     try:
         job = crud_auto_label_job.get(db=db, job_id=job_id)
+        if not job:
+            return
         with begin_transaction(db):
             crud_auto_label_job.update_status(db, job, AutoLabelStatus.PROCESSING.value)
 
         task = crud_task.get(db=db, task_id=task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
         task_config = _parse_task_config(task.config)
 
         for sample_id in sample_ids:
@@ -481,6 +643,9 @@ def _run_batch_auto_label_sync(job_id: int, task_id: int, sample_ids: list[int],
         except Exception:
             logger.error("Failed to update auto-label job status for job {}", job_id)
     finally:
+        with _TASK_JOB_LOCK:
+            if _ACTIVE_TASK_JOBS.get(task_id) == job_id:
+                _ACTIVE_TASK_JOBS.pop(task_id, None)
         db.close()
 
 
