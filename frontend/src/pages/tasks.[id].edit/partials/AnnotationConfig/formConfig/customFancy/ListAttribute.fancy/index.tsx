@@ -1,6 +1,5 @@
 import { CloseCircleFilled, ImportOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, Tooltip, Badge, Modal, Typography } from 'antd';
-import type { TextAreaRef } from 'antd/es/input/TextArea';
+import { Button, Form, Input, Tooltip, Badge } from 'antd';
 import { set, isEqual, size } from 'lodash/fp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
@@ -10,6 +9,8 @@ import type { NamePath } from 'antd/es/form/interface';
 import ColorPalette from '@/classes/ColorPalette';
 import type { FancyInputProps } from '@/components/FancyInput/types';
 
+import { BulkImportModal } from '../BulkImportModal';
+import type { BulkKeyValue } from '../BulkImportModal';
 import type { CategoryAttributeItem } from '../CategoryAttribute.fancy';
 import AttributeConfiguration from './AttributeConfiguration';
 import { duplicatedValueValidator, listOmitWithId, listWrapWithId, wrapWithId } from '../utils';
@@ -108,30 +109,6 @@ const StyledActions = styled.div`
 `;
 
 // ======================= end =======================
-
-function parseLabels(text: string, taken: Set<string>) {
-  const labels: Pick<AttributeItem, 'key' | 'value'>[] = [];
-  for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
-    if (!line.trim()) {
-      continue;
-    }
-    const columns = line.split('\t').map((column) => column.trim());
-    if (columns.length > 2) {
-      return { labels: [], error: 'bulkLabelInvalidLine', line: index + 1 };
-    }
-    const key = columns[0];
-    const value = columns.length === 2 && columns[1] ? columns[1] : key;
-    if (!key) {
-      return { labels: [], error: 'bulkLabelInvalidLine', line: index + 1 };
-    }
-    if (taken.has(value)) {
-      return { labels: [], error: 'bulkLabelDuplicate', line: index + 1, value };
-    }
-    taken.add(value);
-    labels.push({ key, value });
-  }
-  return { labels };
-}
 
 export function FancyAttributeList({
   value,
@@ -237,35 +214,30 @@ export function FancyAttributeList({
   }, [fullField]);
 
   const form = Form.useFormInstance();
-  const [bulkText, setBulkText] = useState<string | null>(null);
-  const bulkInputRef = useRef<TextAreaRef>(null);
-  const isBulkModalOpen = bulkText !== null;
+  const [isBulkModalOpen, setBulkModalOpen] = useState(false);
 
-  useEffect(() => {
+  const existingValues = useMemo(() => {
     if (!isBulkModalOpen) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      bulkInputRef.current?.focus();
-    }, 50);
-    return () => window.clearTimeout(timer);
-  }, [isBulkModalOpen]);
-
-  const preview = useMemo(() => {
-    if (bulkText === null) {
-      return null;
+      return [] as string[];
     }
     const taken = new Set(stateValue.map((item) => item.value).filter(Boolean));
     const isCommonAttributes = preFields.length === 1 && preFields[0] === 'attributes';
     if (isCommonAttributes) {
       const tools = form?.getFieldValue('tools');
       if (Array.isArray(tools)) {
-        tools.forEach((tool: { config?: { attributes?: AttributeItem[] } }) => {
+        tools.forEach((tool: { config?: { attributes?: (AttributeItem & { options?: { value?: string }[] })[] } }) => {
           const toolAttrs = tool?.config?.attributes;
           if (Array.isArray(toolAttrs)) {
             toolAttrs.forEach((item) => {
               if (item?.value) {
                 taken.add(item.value);
+              }
+              if (Array.isArray(item?.options)) {
+                item.options.forEach((opt) => {
+                  if (opt?.value) {
+                    taken.add(opt.value);
+                  }
+                });
               }
             });
           }
@@ -281,19 +253,19 @@ export function FancyAttributeList({
         });
       }
     }
-    return parseLabels(bulkText, taken);
-  }, [bulkText, form, preFields, stateValue]);
+    return Array.from(taken);
+  }, [form, isBulkModalOpen, preFields, stateValue]);
 
-  const handleImport = () => {
-    if (!preview?.labels.length || preview.error) {
-      return;
-    }
-    const added = preview.labels.map((item) => wrapWithId({ ...item, color: colorPalette.pick() }));
-    const next = [...stateValue, ...added];
-    setValue(next);
-    onChange?.(listOmitWithId(next) as AttributeItem[]);
-    setBulkText(null);
-  };
+  const handleImport = useCallback(
+    (items: BulkKeyValue[]) => {
+      const added = items.map((item) => wrapWithId({ ...item, color: colorPalette.pick() }));
+      const next = [...stateValue, ...added];
+      setValue(next);
+      onChange?.(listOmitWithId(next) as AttributeItem[]);
+      setBulkModalOpen(false);
+    },
+    [onChange, stateValue],
+  );
 
   const attributes = useMemo(
     () =>
@@ -359,41 +331,19 @@ export function FancyAttributeList({
           icon={<ImportOutlined />}
           type="link"
           disabled={disabled}
-          onClick={() => setBulkText('')}
+          onClick={() => setBulkModalOpen(true)}
         >
           {t('bulkLabelImport')}
         </Button>
       </StyledActions>
-      <Modal
-        title={t('bulkLabelImport')}
+      <BulkImportModal
         open={isBulkModalOpen}
-        afterOpenChange={(open) => {
-          if (open) {
-            bulkInputRef.current?.focus();
-          }
-        }}
-        cancelText={t('cancel')}
-        onCancel={() => setBulkText(null)}
-        okText={t('bulkLabelAppend', { count: preview?.error ? 0 : preview?.labels.length ?? 0 })}
-        okButtonProps={{ disabled: disabled || !preview?.labels.length || Boolean(preview.error) }}
-        onOk={handleImport}
-      >
-        <p>{t('bulkLabelHint')}</p>
-        <Input.TextArea
-          ref={bulkInputRef}
-          aria-label={String(t('bulkLabelImport'))}
-          placeholder={t('bulkLabelPlaceholder') ?? undefined}
-          value={bulkText ?? ''}
-          onChange={(event) => setBulkText(event.target.value)}
-          autoSize={{ minRows: 6, maxRows: 12 }}
-          status={preview?.error ? 'error' : undefined}
-        />
-        {preview?.error && (
-          <Typography.Text type="danger" role="alert" style={{ display: 'block', marginTop: 8 }}>
-            {t(preview.error, { line: preview.line, value: preview.value })}
-          </Typography.Text>
-        )}
-      </Modal>
+        title={t('bulkLabelImport')}
+        existingValues={existingValues}
+        disabled={disabled}
+        onCancel={() => setBulkModalOpen(false)}
+        onConfirm={handleImport}
+      />
       <AttributeConfiguration
         visible={isAttributeConfigurationOpen}
         value={stateValue[activeAttributeIndex]?.attributes || []}
