@@ -4,7 +4,7 @@ import { compose, get, isEqual, size } from 'lodash/fp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import type { InnerAttribute } from '@labelu/interface';
-import Icon, { ExclamationCircleFilled } from '@ant-design/icons';
+import Icon, { ExclamationCircleFilled, ImportOutlined } from '@ant-design/icons';
 import { FlexLayout } from '@labelu/components-react';
 import { useTranslation } from '@labelu/i18n';
 
@@ -38,6 +38,21 @@ const StyledDrawer = styled<React.FC<DrawerProps>>(Drawer)`
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .addition-empty-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+  }
+
+  .addition-bulk-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
   }
 
   .addition-button {
@@ -178,23 +193,43 @@ export default function AttributeConfiguration({ onClose, visible, value, onChan
     onClose();
   }, [t, form, handleCancel, onClose, value]);
 
+  const handleOpenBulkImport = useCallback(
+    (kind: 'categories' | 'strings') => () => {
+      ref.current?.openBulkImport(kind);
+    },
+    [],
+  );
+
   const emptyPlaceholder = useMemo(
     () => (
-      <div className="addition">
-        <button className="addition-button new-category-attr" onClick={handleAddCategoryAttribute(CategoryType.Enum)}>
-          <Icon className="icon" component={AddCategoryIcon} />
-          <span className="title">{t('addCategory')}</span>
-          <sub>{t('selectType')}</sub>
-        </button>
+      <div className="addition-empty-wrapper">
+        <div className="addition">
+          <button
+            className="addition-button new-category-attr"
+            onClick={handleAddCategoryAttribute(CategoryType.Enum)}
+          >
+            <Icon className="icon" component={AddCategoryIcon} />
+            <span className="title">{t('addCategory')}</span>
+            <sub>{t('selectType')}</sub>
+          </button>
 
-        <button className="addition-button new-text-attr" onClick={handleAddCategoryAttribute(CategoryType.String)}>
-          <Icon className="icon" component={AddTextIcon} />
-          <span className="title">{t('addDescription')}</span>
-          <sub>{t('textarea')}</sub>
-        </button>
+          <button className="addition-button new-text-attr" onClick={handleAddCategoryAttribute(CategoryType.String)}>
+            <Icon className="icon" component={AddTextIcon} />
+            <span className="title">{t('addDescription')}</span>
+            <sub>{t('textarea')}</sub>
+          </button>
+        </div>
+        <div className="addition-bulk-actions">
+          <Button type="link" icon={<ImportOutlined />} onClick={handleOpenBulkImport('categories')}>
+            {t('bulkCategoryImport')}
+          </Button>
+          <Button type="link" icon={<ImportOutlined />} onClick={handleOpenBulkImport('strings')}>
+            {t('bulkTextFieldImport')}
+          </Button>
+        </div>
       </div>
     ),
-    [t, handleAddCategoryAttribute],
+    [t, handleAddCategoryAttribute, handleOpenBulkImport],
   );
   const footer = useMemo(
     () => (

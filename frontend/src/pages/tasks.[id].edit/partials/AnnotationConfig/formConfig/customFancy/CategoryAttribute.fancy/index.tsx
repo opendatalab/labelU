@@ -1,18 +1,20 @@
 import type { AffixProps, ButtonProps } from 'antd';
-import { Affix, Select, InputNumber, Button, Form, Input, Tag, Tooltip, Tree } from 'antd';
+import { Affix, Dropdown, Select, InputNumber, Button, Form, Input, Tag, Tooltip, Tree } from 'antd';
 import type { NamePath } from 'antd/es/form/interface';
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import { filter, isEqual, map, omit, set, size, update } from 'lodash/fp';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
-import Icon, { CloseCircleFilled, PlusOutlined, StarFilled, SwapOutlined } from '@ant-design/icons';
+import Icon, { CloseCircleFilled, DownOutlined, ImportOutlined, PlusOutlined, StarFilled, SwapOutlined } from '@ant-design/icons';
 import { FlexLayout } from '@labelu/components-react';
-import { i18n, useTranslation } from '@labelu/i18n';
+import { useTranslation } from '@labelu/i18n';
 
 import { ReactComponent as TreeSwitcherIcon } from '@/assets/svg/tree-switcher.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/svg/delete.svg';
 import type { FancyInputProps } from '@/components/FancyInput/types';
 
+import { BulkImportModal } from '../BulkImportModal';
+import type { BulkKeyValue } from '../BulkImportModal';
 import { duplicatedValueValidator, listOmitWithId, listWrapWithId, wrapWithId } from '../utils';
 import TagSwitcher from './TagSwitcher';
 
@@ -67,6 +69,7 @@ export interface FancyCategoryAttributeProps extends FancyInputProps {
 export interface FancyCategoryAttributeRef {
   addCategory: (cateType: CategoryType) => () => void;
   removeCategory: (category: CategoryAttributeStateItem) => () => void;
+  openBulkImport: (kind: 'categories' | 'strings') => void;
 }
 
 // ====================== style ======================
@@ -115,8 +118,15 @@ const StyledTree = styled<React.FC<TreeProps>>(Tree)`
     margin-right: 0.5rem;
   }
 
-  .add-option {
+  .add-option,
+  .import-option {
     padding-left: 0;
+  }
+
+  .option-actions {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
     margin-bottom: 0.5rem;
   }
 
@@ -159,6 +169,7 @@ const StyledTree = styled<React.FC<TreeProps>>(Tree)`
 export const StyledFancyAttributeWrapper = styled.div`
   .buttons {
     background-color: #fff;
+    flex-wrap: wrap;
   }
 `;
 
@@ -195,25 +206,10 @@ const nestedWithId = map((item: CategoryAttributeItem) => {
   return wrapWithId(item);
 });
 
-const tagTitleMapping: Record<CategoryType, string> = {
-  [CategoryType.Enum]: i18n.t('radio'),
-  [CategoryType.Array]: i18n.t('checkbox'),
-  [CategoryType.String]: i18n.t('string'),
-};
-
-const tooltipTitleMapping: Record<CategoryType, string> = {
-  [CategoryType.Enum]: i18n.t('switchToCheckbox'),
-  [CategoryType.Array]: i18n.t('switchToRadio'),
-  [CategoryType.String]: i18n.t('switchToText'),
-};
-
-const stringTypeOptions = [
-  { label: i18n.t('anyCharacter'), value: StringType.Text },
-  { label: i18n.t('order'), value: StringType.Order },
-  { label: i18n.t('numberOnly'), value: StringType.Number },
-  { label: i18n.t('englishOnly'), value: StringType.English },
-  { label: i18n.t('customFormat'), value: StringType.Regexp },
-];
+type BulkImportTarget =
+  | { kind: 'options'; cateIndex: number }
+  | { kind: 'categories' }
+  | { kind: 'strings' };
 
 export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, FancyCategoryAttributeProps>(
   function ForwardRefFancyCategoryAttribute(
@@ -225,10 +221,11 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
       className,
       style,
       affixProps,
-      addTagText = i18n.t('addCategory'),
-      addStringText = i18n.t('addDescription'),
+      addTagText,
+      addStringText,
       showAddTag = true,
       showAddString = true,
+      disabled,
       disabledStringOptions,
     },
     ref,
@@ -240,6 +237,57 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
     const categoryMapping = useRef<Record<string, CategoryAttributeStateItem>>({});
     const optionMapping = useRef<Record<string, CategoryAttributeStateOption>>({});
     const { t } = useTranslation();
+    const form = Form.useFormInstance();
+    const [bulkTarget, setBulkTarget] = useState<BulkImportTarget | null>(null);
+
+    const preFields = useMemo(() => {
+      if (Array.isArray(fullField)) {
+        return fullField;
+      }
+      return [fullField];
+    }, [fullField]);
+
+    const commitValue = useCallback(
+      (next: CategoryAttributeStateItem[]) => {
+        const clean = nestedWithoutId(next) as CategoryAttributeItem[];
+        setValue(next);
+        onChange?.(clean);
+        form?.setFieldValue?.(preFields, clean);
+      },
+      [form, onChange, preFields],
+    );
+
+    const tagTitleMapping = useMemo<Record<CategoryType, string>>(
+      () => ({
+        [CategoryType.Enum]: String(t('radio')),
+        [CategoryType.Array]: String(t('checkbox')),
+        [CategoryType.String]: String(t('string')),
+      }),
+      [t],
+    );
+
+    const tooltipTitleMapping = useMemo<Record<CategoryType, string>>(
+      () => ({
+        [CategoryType.Enum]: String(t('switchToCheckbox')),
+        [CategoryType.Array]: String(t('switchToRadio')),
+        [CategoryType.String]: String(t('switchToText')),
+      }),
+      [t],
+    );
+
+    const stringTypeOptions = useMemo(
+      () => [
+        { label: String(t('anyCharacter')), value: StringType.Text },
+        { label: String(t('order')), value: StringType.Order },
+        { label: String(t('numberOnly')), value: StringType.Number },
+        { label: String(t('englishOnly')), value: StringType.English },
+        { label: String(t('customFormat')), value: StringType.Regexp },
+      ],
+      [t],
+    );
+
+    const resolvedAddTagText = addTagText ?? t('addCategory');
+    const resolvedAddStringText = addStringText ?? t('addDescription');
 
     const handleOnChange = useCallback(
       (fieldPath: string) =>
@@ -389,6 +437,7 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
       () => ({
         addCategory: handleAddAttribute,
         removeCategory: handleRemoveAttribute,
+        openBulkImport: (kind: 'categories' | 'strings') => setBulkTarget({ kind }),
       }),
       [handleAddAttribute, handleRemoveAttribute],
     );
@@ -437,7 +486,103 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
       }
 
       return stringTypeOptions.filter((option) => !disabledStringOptions.includes(option.value));
-    }, [disabledStringOptions]);
+    }, [disabledStringOptions, stringTypeOptions]);
+
+    const bulkExistingValues = useMemo(() => {
+      if (!bulkTarget) {
+        return [] as string[];
+      }
+      const taken = new Set<string>();
+      const common = form?.getFieldValue('attributes');
+      if (Array.isArray(common)) {
+        common.forEach((item: { value?: string }) => {
+          if (item?.value) {
+            taken.add(item.value);
+          }
+        });
+      }
+
+      if (bulkTarget.kind === 'options') {
+        const cate = stateValue[bulkTarget.cateIndex];
+        (cate?.options ?? []).forEach((opt) => {
+          if (opt?.value) {
+            taken.add(opt.value);
+          }
+        });
+        const formOptions = form?.getFieldValue([...preFields, bulkTarget.cateIndex, 'options']);
+        if (Array.isArray(formOptions)) {
+          formOptions.forEach((opt: { value?: string }) => {
+            if (opt?.value) {
+              taken.add(opt.value);
+            }
+          });
+        }
+      } else {
+        stateValue.forEach((item) => {
+          if (item?.value) {
+            taken.add(item.value);
+          }
+        });
+        const formItems = form?.getFieldValue(preFields);
+        if (Array.isArray(formItems)) {
+          formItems.forEach((item: { value?: string }) => {
+            if (item?.value) {
+              taken.add(item.value);
+            }
+          });
+        }
+      }
+
+      return Array.from(taken);
+    }, [bulkTarget, form, preFields, stateValue]);
+
+    const handleBulkConfirm = useCallback(
+      (items: BulkKeyValue[]) => {
+        if (!bulkTarget || items.length === 0) {
+          return;
+        }
+        if (bulkTarget.kind === 'options') {
+          const addedOptions = items.map((item) =>
+            wrapWithId({
+              key: item.key,
+              value: item.value,
+            }),
+          );
+          const next = update(`[${bulkTarget.cateIndex}]`)((cate: CategoryAttributeStateItem) => ({
+            ...cate,
+            options: [...(cate?.options ?? []), ...addedOptions],
+          }))(stateValue);
+          commitValue(next);
+        } else if (bulkTarget.kind === 'categories') {
+          const addedCategories = items.map((item) =>
+            wrapWithId({
+              key: item.key,
+              value: item.value,
+              type: CategoryType.Enum,
+              required: true,
+              options: [],
+            }),
+          );
+          commitValue([...stateValue, ...addedCategories]);
+        } else {
+          const addedStrings = items.map((item) =>
+            wrapWithId({
+              key: item.key,
+              value: item.value,
+              type: CategoryType.String,
+              required: true,
+              maxLength: 1000,
+              stringType: StringType.Text,
+              defaultValue: '',
+              regexp: '',
+            }),
+          );
+          commitValue([...stateValue, ...addedStrings]);
+        }
+        setBulkTarget(null);
+      },
+      [bulkTarget, commitValue, stateValue],
+    );
 
     const makeTreeData = useCallback(
       (input: CategoryAttributeStateItem[], path: NamePath, preIndex?: number): DataNode[] => {
@@ -505,9 +650,20 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
                 {
                   key: `${item.id}-add`,
                   title: (
-                    <Button className="add-option" icon={<PlusOutlined />} type="link" onClick={handleAddOption(index)}>
-                      {t('addOption')}
-                    </Button>
+                    <div className="option-actions">
+                      <Button className="add-option" icon={<PlusOutlined />} type="link" onClick={handleAddOption(index)}>
+                        {t('addOption')}
+                      </Button>
+                      <Button
+                        className="import-option"
+                        icon={<ImportOutlined />}
+                        type="link"
+                        disabled={disabled}
+                        onClick={() => setBulkTarget({ kind: 'options', cateIndex: index })}
+                      >
+                        {t('bulkOptionImport')}
+                      </Button>
+                    </div>
                   ),
                 },
               ],
@@ -627,6 +783,7 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
       },
       [
         t,
+        disabled,
         finalStringTypeOptions,
         handleAddOption,
         handleOnChange,
@@ -634,10 +791,41 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
         handleRemoveOption,
         handleToggleDefault,
         handleToggleMultiple,
+        tagTitleMapping,
+        tooltipTitleMapping,
       ],
     );
 
     const treeData = useMemo(() => makeTreeData(stateValue, fullField), [fullField, makeTreeData, stateValue]);
+
+    const bulkModalConfig = useMemo(() => {
+      if (!bulkTarget) {
+        return null;
+      }
+      if (bulkTarget.kind === 'options') {
+        return {
+          title: t('bulkOptionImport'),
+          hint: t('bulkOptionHint'),
+          placeholder: t('bulkOptionPlaceholder') ?? undefined,
+          okTextKey: 'bulkOptionAppend',
+        };
+      }
+      if (bulkTarget.kind === 'categories') {
+        return {
+          title: t('bulkCategoryImport'),
+          hint: t('bulkCategoryHint'),
+          placeholder: t('bulkCategoryPlaceholder') ?? undefined,
+          okTextKey: 'bulkCategoryAppend',
+        };
+      }
+      return {
+        title: t('bulkTextFieldImport'),
+        hint: t('bulkTextFieldHint'),
+        placeholder: t('bulkTextFieldPlaceholder') ?? undefined,
+        okTextKey: 'bulkTextFieldAppend',
+      };
+    }, [bulkTarget, t]);
+
     const buttons = (
       <FlexLayout gap=".5rem" className="buttons">
         {showAddTag && (
@@ -648,7 +836,7 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
             ghost
             onClick={handleAddAttribute(CategoryType.Enum)}
           >
-            {addTagText}
+            {resolvedAddTagText}
           </Button>
         )}
         {showAddString && (
@@ -659,9 +847,49 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
             ghost
             onClick={handleAddAttribute(CategoryType.String)}
           >
-            {addStringText}
+            {resolvedAddStringText}
           </Button>
         )}
+        {showAddTag && showAddString ? (
+          <Dropdown
+            trigger={['click']}
+            disabled={disabled}
+            menu={{
+              items: [
+                {
+                  key: 'categories',
+                  label: t('bulkCategoryImport'),
+                  onClick: () => setBulkTarget({ kind: 'categories' }),
+                },
+                {
+                  key: 'strings',
+                  label: t('bulkTextFieldImport'),
+                  onClick: () => setBulkTarget({ kind: 'strings' }),
+                },
+              ],
+            }}
+          >
+            <Button icon={<ImportOutlined />} disabled={disabled}>
+              {t('bulkImport')} <DownOutlined />
+            </Button>
+          </Dropdown>
+        ) : showAddTag ? (
+          <Button
+            icon={<ImportOutlined />}
+            disabled={disabled}
+            onClick={() => setBulkTarget({ kind: 'categories' })}
+          >
+            {t('bulkCategoryImport')}
+          </Button>
+        ) : showAddString ? (
+          <Button
+            icon={<ImportOutlined />}
+            disabled={disabled}
+            onClick={() => setBulkTarget({ kind: 'strings' })}
+          >
+            {t('bulkTextFieldImport')}
+          </Button>
+        ) : null}
       </FlexLayout>
     );
 
@@ -674,6 +902,17 @@ export const FancyCategoryAttribute = forwardRef<FancyCategoryAttributeRef, Fanc
           switcherIcon={<Icon className="icon" component={TreeSwitcherIcon} />}
         />
         {affixProps ? <Affix {...affixProps}>{buttons}</Affix> : buttons}
+        <BulkImportModal
+          open={bulkTarget !== null}
+          title={bulkModalConfig?.title ?? t('bulkImport')}
+          hint={bulkModalConfig?.hint}
+          placeholder={bulkModalConfig?.placeholder}
+          okTextKey={bulkModalConfig?.okTextKey}
+          existingValues={bulkExistingValues}
+          disabled={disabled}
+          onCancel={() => setBulkTarget(null)}
+          onConfirm={handleBulkConfirm}
+        />
       </StyledFancyAttributeWrapper>
     );
   },
