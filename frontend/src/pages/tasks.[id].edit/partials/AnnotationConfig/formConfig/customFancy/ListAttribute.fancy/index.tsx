@@ -1,5 +1,5 @@
 import { CloseCircleFilled, PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, Tooltip, Badge } from 'antd';
+import { Button, Form, Input, Tooltip, Badge, Modal, Typography } from 'antd';
 import { set, isEqual, size } from 'lodash/fp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
@@ -100,11 +100,32 @@ const StyledAttributesWrapper = styled.div`
 
 // ======================= end =======================
 
+function parseLabels(text: string, taken: Set<string>) {
+  const labels: Pick<AttributeItem, 'key' | 'value'>[] = [];
+  for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
+    if (!line.trim()) {
+      continue;
+    }
+    const columns = line.split('\t').map((column) => column.trim());
+    const [key, value = key] = columns;
+    if (!key || !value || columns.length > 2) {
+      return { labels, error: 'bulkLabelInvalidLine', line: index + 1 };
+    }
+    if (taken.has(value)) {
+      return { labels, error: 'bulkLabelDuplicate', line: index + 1, value };
+    }
+    taken.add(value);
+    labels.push({ key, value });
+  }
+  return { labels };
+}
+
 export function FancyAttributeList({
   value,
   onChange,
   defaultValue = [],
   deletable = true,
+  disabled,
   fullField,
 }: FancyAttributeListProps) {
   const defaultValueWithId = useMemo(() => {
@@ -202,6 +223,31 @@ export function FancyAttributeList({
     return [fullField];
   }, [fullField]);
 
+  const form = Form.useFormInstance();
+  const [bulkText, setBulkText] = useState<string | null>(null);
+  const preview = useMemo(() => {
+    if (bulkText === null) {
+      return null;
+    }
+    const taken = new Set(stateValue.map((item) => item.value));
+    if (preFields.length !== 1 || preFields[0] !== 'attributes') {
+      const common: AttributeItem[] = form.getFieldValue('attributes') || [];
+      common.forEach((item) => taken.add(item.value));
+    }
+    return parseLabels(bulkText, taken);
+  }, [bulkText, form, preFields, stateValue]);
+
+  const handleImport = () => {
+    if (!preview?.labels.length || preview.error) {
+      return;
+    }
+    const added = preview.labels.map((item) => wrapWithId({ ...item, color: colorPalette.pick() }));
+    const next = [...stateValue, ...added];
+    setValue(next);
+    onChange?.(listOmitWithId(next) as AttributeItem[]);
+    setBulkText(null);
+  };
+
   const attributes = useMemo(
     () =>
       stateValue.map((item, index) => {
@@ -260,6 +306,32 @@ export function FancyAttributeList({
       <Button className="add" icon={<PlusOutlined />} type="link" onClick={handleAddAttribute}>
         {t('add')}
       </Button>
+      <Button type="link" disabled={disabled} onClick={() => setBulkText('')}>
+        {t('bulkLabelImport')}
+      </Button>
+      <Modal
+        title={t('bulkLabelImport')}
+        open={bulkText !== null}
+        cancelText={t('cancel')}
+        onCancel={() => setBulkText(null)}
+        okText={t('bulkLabelAppend', { count: preview?.labels.length ?? 0 })}
+        okButtonProps={{ disabled: disabled || !preview?.labels.length || Boolean(preview.error) }}
+        onOk={handleImport}
+      >
+        <p>{t('bulkLabelHint')}</p>
+        <Input.TextArea
+          aria-label={String(t('bulkLabelImport'))}
+          value={bulkText ?? ''}
+          onChange={(event) => setBulkText(event.target.value)}
+          autoSize={{ minRows: 6, maxRows: 12 }}
+          status={preview?.error ? 'error' : undefined}
+        />
+        {preview?.error && (
+          <Typography.Text type="danger" role="alert">
+            {t(preview.error, { line: preview.line, value: preview.value })}
+          </Typography.Text>
+        )}
+      </Modal>
       <AttributeConfiguration
         visible={isAttributeConfigurationOpen}
         value={stateValue[activeAttributeIndex]?.attributes || []}
