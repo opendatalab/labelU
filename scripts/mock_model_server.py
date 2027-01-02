@@ -11,9 +11,12 @@ no external `AI_MODEL_ENDPOINT` / `AI_MODEL_URL` is configured).
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import hashlib
 import json
+import math
 import os
+import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +25,9 @@ from urllib.parse import urlparse
 
 
 MOCK_MODEL_NAME = "labelu-preview-mock-v1"
+_INTERACTIVE_CACHE_LOCK = threading.Lock()
+_INTERACTIVE_IMAGE_CACHE: OrderedDict[str, bool] = OrderedDict()
+_INTERACTIVE_CACHE_MAXSIZE = 8
 
 # Scene-aligned geometry presets for the 800x500 procedural preview demo images.
 _SCENE_PRESETS: dict[str, dict[str, list[dict[str, Any]]]] = {
@@ -246,6 +252,11 @@ def build_mock_predictions(payload: dict[str, Any]) -> dict[str, Any]:
     allowed_tools = set(constraints.get("allowed_tools") or ["rectTool", "polygonTool", "pointTool", "lineTool"])
     max_per_label = max(1, int(constraints.get("max_results_per_label") or 100))
 
+    raw_box_t = payload.get("box_threshold", constraints.get("box_threshold"))
+    raw_text_t = payload.get("text_threshold", constraints.get("text_threshold"))
+    thresholds = [float(t) for t in (raw_box_t, raw_text_t) if isinstance(t, (int, float)) and not isinstance(t, bool)]
+    score_threshold = max(thresholds) if thresholds else None
+
     labels_by_tool: dict[str, list[str]] = {}
     for item in payload.get("labels") or []:
         tool = item.get("tool")
@@ -267,6 +278,9 @@ def build_mock_predictions(payload: dict[str, Any]) -> dict[str, Any]:
         if preset_items:
             per_label_counts: dict[str, int] = {}
             for idx, geo in enumerate(preset_items):
+                score = float(geo.get("score", 0.90))
+                if score_threshold is not None and score < score_threshold:
+                    continue
                 label_name = tool_labels[idx % len(tool_labels)]
                 if per_label_counts.get(label_name, 0) >= max_per_label:
                     continue
@@ -276,17 +290,20 @@ def build_mock_predictions(payload: dict[str, Any]) -> dict[str, Any]:
                     {
                         "toolName": tool_name,
                         "label": label_name,
-                        "score": geo.get("score", 0.90),
+                        "score": score,
                         "result": result_geo,
                     }
                 )
         else:
             for idx, label_name in enumerate(tool_labels[:2]):
+                score = round(0.92 - idx * 0.04, 2)
+                if score_threshold is not None and score < score_threshold:
+                    continue
                 results.append(
                     {
                         "toolName": tool_name,
                         "label": label_name,
-                        "score": round(0.92 - idx * 0.04, 2),
+                        "score": score,
                         "result": _fallback_geometry(tool_name, seed_int, idx),
                     }
                 )
@@ -297,6 +314,158 @@ def build_mock_predictions(payload: dict[str, Any]) -> dict[str, Any]:
         "latency_ms": latency_ms,
         "warning_message": None,
         "results": results,
+    }
+
+
+def _record_interactive_cache(image_url: str) -> bool:
+    key = hashlib.sha256((image_url or "preview").encode("utf-8")).hexdigest()
+    with _INTERACTIVE_CACHE_LOCK:
+        hit = key in _INTERACTIVE_IMAGE_CACHE
+        _INTERACTIVE_IMAGE_CACHE[key] = True
+        _INTERACTIVE_IMAGE_CACHE.move_to_end(key)
+        while len(_INTERACTIVE_IMAGE_CACHE) > _INTERACTIVE_CACHE_MAXSIZE:
+            _INTERACTIVE_IMAGE_CACHE.popitem(last=False)
+        return hit
+
+
+def _point_in_rect(px: float, py: float, rect: dict[str, Any]) -> bool:
+    x = float(rect["x"])
+    y = float(rect["y"])
+    return x <= px <= x + float(rect["width"]) and y <= py <= y + float(rect["height"])
+
+
+def _contour_around_box(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    epsilon: float,
+    neg_points: list[tuple[float, float]],
+) -> list[dict[str, float]]:
+    """Build a deterministic polygon contour inside/around [x1, y1, x2, y2], adjusted by epsilon and negative clicks."""
+    cx = (x1 + x2) / 2.0
+    cy = (y1 + y2) / 2.0
+    rx = max(8.0, (x2 - x1) / 2.0)
+    ry = max(8.0, (y2 - y1) / 2.0)
+
+    # Higher epsilon -> fewer vertices (4..12)
+    eps = max(0.0, min(0.05, float(epsilon)))
+    if eps >= 0.035:
+        n_verts = 4
+    elif eps >= 0.015:
+        n_verts = 6
+    elif eps >= 0.005:
+        n_verts = 8
+    else:
+        n_verts = 12
+
+    points: list[dict[str, float]] = []
+    for i in range(n_verts):
+        angle = (2.0 * math.pi * i) / n_verts
+        vx = cx + rx * math.cos(angle)
+        vy = cy + ry * math.sin(angle)
+        # Pull vertex slightly away from nearby negative clicks so refinements visibly adjust shape
+        for nx, ny in neg_points:
+            dist = math.hypot(vx - nx, vy - ny)
+            if dist < max(rx, ry) * 0.9:
+                vx = vx + (cx - vx) * 0.35
+                vy = vy + (cy - vy) * 0.35
+        points.append({"x": round(max(0.0, vx), 2), "y": round(max(0.0, vy), 2)})
+    return points
+
+
+def build_mock_interactive_predictions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build realistic interactive SAM click/box segmentation predictions for Render previews."""
+    start = time.perf_counter()
+    image_url = str(payload.get("image_url") or "")
+    filename = _extract_filename(image_url)
+    raw_points = payload.get("points") or []
+    raw_box = payload.get("box")
+    tool = payload.get("tool") or "polygonTool"
+    if tool not in ("polygonTool", "rectTool"):
+        tool = "polygonTool"
+    label = payload.get("label") or ""
+    raw_eps = payload.get("epsilon", 0.005)
+    epsilon = max(0.0, min(0.05, float(raw_eps))) if isinstance(raw_eps, (int, float)) else 0.005
+
+    if not raw_points and raw_box is None:
+        raise ValueError("At least one point or a bounding box must be provided")
+
+    cache_hit = _record_interactive_cache(image_url)
+    pos_points = [
+        (float(p["x"]), float(p["y"]))
+        for p in raw_points
+        if isinstance(p, dict) and "x" in p and "y" in p and int(p.get("label", 1)) == 1
+    ]
+    neg_points = [
+        (float(p["x"]), float(p["y"]))
+        for p in raw_points
+        if isinstance(p, dict) and "x" in p and "y" in p and int(p.get("label", 1)) == 0
+    ]
+    anchor_points = pos_points or neg_points
+
+    x1 = y1 = x2 = y2 = 0.0
+    matched_preset_poly: list[dict[str, float]] | None = None
+    score = 0.94
+
+    if isinstance(raw_box, dict) and all(k in raw_box for k in ("x1", "y1", "x2", "y2")):
+        bx1, bx2 = sorted((float(raw_box["x1"]), float(raw_box["x2"])))
+        by1, by2 = sorted((float(raw_box["y1"]), float(raw_box["y2"])))
+        x1, y1 = bx1, by1
+        x2, y2 = max(bx1 + 8.0, bx2), max(by1 + 8.0, by2)
+        score = 0.96
+    elif anchor_points:
+        # Snap to a known scene preset object if the first positive click lands inside one
+        preset = _SCENE_PRESETS.get(filename) or {}
+        ax, ay = anchor_points[0]
+        snapped = False
+        for rect in preset.get("rectTool", []):
+            if _point_in_rect(ax, ay, rect):
+                x1 = float(rect["x"])
+                y1 = float(rect["y"])
+                x2 = x1 + float(rect["width"])
+                y2 = y1 + float(rect["height"])
+                score = float(rect.get("score", 0.95))
+                snapped = True
+                break
+        if not snapped:
+            xs = [p[0] for p in anchor_points]
+            ys = [p[1] for p in anchor_points]
+            pad_x = max(36.0, (max(xs) - min(xs)) * 0.35)
+            pad_y = max(30.0, (max(ys) - min(ys)) * 0.35)
+            x1 = max(0.0, min(xs) - pad_x)
+            y1 = max(0.0, min(ys) - pad_y)
+            x2 = max(xs) + pad_x
+            y2 = max(ys) + pad_y
+            score = 0.93 if not neg_points else 0.96
+
+    if tool == "rectTool":
+        result_geo: dict[str, Any] = {
+            "x": round(x1, 2),
+            "y": round(y1, 2),
+            "width": round(max(1.0, x2 - x1), 2),
+            "height": round(max(1.0, y2 - y1), 2),
+        }
+    else:
+        poly_points = matched_preset_poly or _contour_around_box(
+            x1, y1, x2, y2, epsilon=epsilon, neg_points=neg_points
+        )
+        result_geo = {"type": "line", "points": poly_points}
+
+    latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+    return {
+        "model": MOCK_MODEL_NAME,
+        "latency_ms": latency_ms,
+        "cache_hit": cache_hit,
+        "warning_message": None,
+        "results": [
+            {
+                "toolName": tool,
+                "label": label,
+                "score": round(score, 4),
+                "result": result_geo,
+            }
+        ],
     }
 
 
@@ -322,7 +491,8 @@ class MockModelHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"detail": "Not Found"})
 
     def do_POST(self) -> None:  # noqa: N802
-        if urlparse(self.path).path != "/predict":
+        path = urlparse(self.path).path.rstrip("/") or "/"
+        if path not in ("/", "/predict", "/predict/interactive"):
             self._send_json(HTTPStatus.NOT_FOUND, {"detail": "Not Found"})
             return
 
@@ -334,6 +504,13 @@ class MockModelHandler(BaseHTTPRequestHandler):
                 raise ValueError("Payload must be a JSON object")
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"detail": f"Invalid JSON payload: {exc}"})
+            return
+
+        if path == "/predict/interactive":
+            try:
+                self._send_json(HTTPStatus.OK, build_mock_interactive_predictions(payload))
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"detail": str(exc)})
             return
 
         self._send_json(HTTPStatus.OK, build_mock_predictions(payload))

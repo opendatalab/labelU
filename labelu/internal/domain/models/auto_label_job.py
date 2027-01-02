@@ -9,6 +9,7 @@ class AutoLabelStatus(str, Enum):
     PROCESSING = "PROCESSING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 
 class AutoLabelJob(Base):
@@ -23,6 +24,9 @@ class AutoLabelJob(Base):
     success_count = Column(Integer, default=0)
     failed_count = Column(Integer, default=0)
     filter_by_labels = Column(Boolean, default=True)
+    overwrite = Column(Boolean, default=False)
+    sample_ids = Column(Text, nullable=True)
+    failed_sample_ids = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.now)
     updated_at = Column(DateTime(timezone=True), default=datetime.now, onupdate=datetime.now)
