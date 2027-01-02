@@ -24,7 +24,7 @@ export function useScrollFetch<T extends any[] | undefined>(
   container?: HTMLDivElement | (() => HTMLDivElement | null) | undefined,
   options?: Option<T>,
 ): [T, boolean, Dispatch<SetStateAction<T>>, () => Promise<unknown>] {
-  const { threshold, afterFetching, isEnd, watch } = {
+  const { threshold, afterFetching, isEnd, watch, beforeFetching } = {
     threshold: 0,
     ...options,
   };
@@ -41,38 +41,45 @@ export function useScrollFetch<T extends any[] | undefined>(
 
   const wrappedService = useCallback(
     async (reset?: boolean) => {
-      if (typeof options?.beforeFetching === 'function') {
-        await options.beforeFetching();
+      if (isFetching.current && !reset) {
+        return Promise.resolve();
       }
 
       isFetching.current = true;
       toggleLoading(true);
-      const promise = service(!!reset);
 
-      if (!(promise instanceof Promise)) {
-        console.warn('service must be an async function');
-        return Promise.resolve(promise);
-      }
-      return promise
-        .then((response) => {
-          if (typeof afterFetching === 'function') {
-            afterFetching(response);
-          }
+      try {
+        if (typeof beforeFetching === 'function') {
+          await beforeFetching();
+        }
 
+        const promise = service(!!reset);
+
+        if (!(promise instanceof Promise)) {
+          console.warn('service must be an async function');
           isFetching.current = false;
+          toggleLoading(false);
+          return Promise.resolve(promise);
+        }
 
-          if (reset) {
-            setData(response);
-          } else if (response) {
-            setData(data?.concat(response) as T);
-          }
-          toggleLoading(false);
-        })
-        .catch(() => {
-          toggleLoading(false);
-        });
+        const response = await promise;
+        if (typeof afterFetching === 'function') {
+          afterFetching(response);
+        }
+
+        if (reset) {
+          setData(response);
+        } else if (response) {
+          setData((prev) => ([...(prev ?? []), ...response] as T));
+        }
+      } catch {
+        // reset fetching state in finally so subsequent scroll attempts still work
+      } finally {
+        isFetching.current = false;
+        toggleLoading(false);
+      }
     },
-    [afterFetching, data, options, service],
+    [afterFetching, beforeFetching, service],
   );
 
   // 第一次加载

@@ -8,5 +8,7 @@
   "noMatchingSamples": "No samples matching \"{{filename}}\"",
   "batchDelete": "Batch delete",
   "batchDeleteConfirm": "Are you sure you want to delete the {{total}} selected file(s)?",
-  "filesDeleted": "Successfully deleted {{total}} file(s)"
+  "filesDeleted": "Successfully deleted {{total}} file(s)",
+  "wsDisconnected": "Sync offline",
+  "wsDisconnectedTip": "Real-time collaboration disconnected. You can continue saving; reconnecting automatically."
 }

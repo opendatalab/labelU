@@ -80,3 +80,69 @@ export function downloadFromUrl(url: string, name?: string) {
 export function getThumbnailUrl(url: string) {
   return url.replace(/(.*)(\..*)$/, '$1-thumbnail$2');
 }
+
+function hasNonEmptyGlobalValue(item: any): boolean {
+  if (!item || typeof item !== 'object') {
+    return false;
+  }
+
+  const value = item.value;
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  return Object.values(value).some((v) => {
+    if (Array.isArray(v)) {
+      return v.some((entry) => entry !== null && entry !== undefined && String(entry).trim() !== '');
+    }
+
+    if (typeof v === 'string') {
+      return v.trim() !== '';
+    }
+
+    return v !== null && v !== undefined;
+  });
+}
+
+export function getAnnotationCount(result: string | Record<string, any> | undefined | null): number {
+  if (!result) {
+    return 0;
+  }
+
+  let resultParsed: Record<string, any>;
+  try {
+    resultParsed = typeof result !== 'object' ? JSON.parse(result) : result;
+  } catch {
+    return 0;
+  }
+
+  if (!resultParsed || typeof resultParsed !== 'object') {
+    return 0;
+  }
+
+  let count = 0;
+
+  for (const key in resultParsed) {
+    if (!key.includes('Tool')) {
+      continue;
+    }
+
+    const tool = resultParsed[key];
+    if (!tool) {
+      continue;
+    }
+
+    const items = Array.isArray(tool.result) ? tool.result : Array.isArray(tool) ? tool : null;
+    if (!items) {
+      continue;
+    }
+
+    if (key === 'textTool' || key === 'tagTool') {
+      count += items.filter(hasNonEmptyGlobalValue).length;
+    } else {
+      count += items.length;
+    }
+  }
+
+  return count;
+}

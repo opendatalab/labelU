@@ -21,7 +21,7 @@ import { MediaType, TaskStatus } from '@/api/types';
 import ExportPortal from '@/components/ExportPortal';
 import type { TaskLoaderResult } from '@/loaders/task.loader';
 import BlockContainer from '@/layouts/BlockContainer';
-import { downloadFromUrl } from '@/utils';
+import { downloadFromUrl, getAnnotationCount } from '@/utils';
 import { deletePreAnnotationFile } from '@/api/services/preAnnotations';
 import { deleteSamples, createAutoLabelJob, getAutoLabelJobStatus } from '@/api/services/samples';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -395,7 +395,7 @@ const Samples = () => {
       align: 'left',
       width: 90,
       render: (text, record) => {
-        if (record.file?.filename?.endsWith('.jsonl')) {
+        if ((record as PreAnnotationFileResponse).sample_names) {
           return '-';
         }
 
@@ -419,23 +419,7 @@ const Samples = () => {
           return '';
         }
 
-        let result = 0;
-        const resultJson = record?.data?.result ? JSON.parse(record?.data?.result) : {};
-        for (const key in resultJson) {
-          if (key.indexOf('Tool') > -1 && key !== 'textTool' && key !== 'tagTool') {
-            const tool = resultJson[key];
-            if (!tool.result) {
-              let _temp = 0;
-              if (tool.length) {
-                _temp = tool.length;
-              }
-              result = result + _temp;
-            } else {
-              result = result + tool.result.length;
-            }
-          }
-        }
-        return result;
+        return getAnnotationCount((record as SampleResponse)?.data?.result);
       },
       sorter: true,
       width: 90,

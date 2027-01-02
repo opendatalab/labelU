@@ -47,7 +47,42 @@ const AnnotationPage = () => {
   const sample = (useRouteLoaderData('annotation') as any).sample as Awaited<ReturnType<typeof getSample>>;
   const preAnnotation = (useRouteLoaderData('annotation') as any).preAnnotation;
   const { t } = useTranslation();
-  const activePreAnnotation = useMemo(() => _.last(preAnnotation?.data), [preAnnotation]);
+  const [appliedAutoLabel, setAppliedAutoLabel] = useState<{
+    sampleId: number;
+    preAnnotationId?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setAppliedAutoLabel((prev) => (prev && prev.sampleId === sample?.data?.id ? prev : null));
+  }, [sample?.data?.id]);
+
+  const handleAutoLabelSuccess = useCallback((targetSampleId: number, preAnnotationId?: number) => {
+    setAppliedAutoLabel({ sampleId: targetSampleId, preAnnotationId });
+  }, []);
+
+  const handleSampleSaved = useCallback((savedSampleId: number) => {
+    setAppliedAutoLabel((prev) => (prev?.sampleId === savedSampleId ? null : prev));
+  }, []);
+
+  const activePreAnnotation = useMemo(() => {
+    const list = preAnnotation?.data;
+    if (!Array.isArray(list) || list.length === 0) {
+      return undefined;
+    }
+
+    if (
+      appliedAutoLabel &&
+      appliedAutoLabel.sampleId === sample?.data?.id &&
+      appliedAutoLabel.preAnnotationId
+    ) {
+      const matched = list.find((item: any) => item.id === appliedAutoLabel.preAnnotationId);
+      if (matched) {
+        return matched;
+      }
+    }
+
+    return _.last(list);
+  }, [appliedAutoLabel, preAnnotation, sample?.data?.id]);
 
   const preAnnotationConfig = useMemo(() => {
     const result: Partial<Record<AllToolName, any>> = {};
@@ -120,8 +155,10 @@ const AnnotationPage = () => {
   const isFetching = useIsFetching();
   const isMutating = useIsMutating();
   const me = useMe();
-  const [currentSampleConns, taskConns] = useSampleWs();
-  const isMeTheCurrentEditingUser = currentSampleConns?.[0]?.user_id === me.data?.id;
+  const [currentSampleConns, taskConns, wsStatus] = useSampleWs();
+  const isLockedByOther = Boolean(
+    me.data && currentSampleConns?.[0] && currentSampleConns[0].user_id !== me.data.id,
+  );
 
   // TODO： labelu/image中的错误定义
   const onError = useCallback(
@@ -156,10 +193,9 @@ const AnnotationPage = () => {
   // 滚动加载
   const [totalCount, setTotalCount] = useState<number>(0);
   const [serverPage, setServerPage] = useState<number>(1);
-  const currentPage = useRef<number>(1);
-  if (currentPage.current === 1) {
-    currentPage.current = sample?.data.inner_id ? Math.floor(sample.data.inner_id / PAGE_SIZE) + 1 : 1;
-  }
+  const currentPage = useRef<number>(
+    sample?.data?.inner_id ? Math.max(1, Math.floor((sample.data.inner_id - 1) / PAGE_SIZE) + 1) : 1,
+  );
 
   const fetchSamples = useCallback(async () => {
     if (!routeParams.taskId) {
@@ -206,9 +242,22 @@ const AnnotationPage = () => {
       taskConnections: taskConns,
       task,
       currentEditingUser: currentSampleConns[0],
+      wsStatus,
+      onAutoLabelSuccess: handleAutoLabelSuccess,
+      onSampleSaved: handleSampleSaved,
       isEnd: totalCount === samples.length,
     };
-  }, [currentSampleConns, taskConns, samples, setSamples, task, totalCount]);
+  }, [
+    currentSampleConns,
+    handleAutoLabelSuccess,
+    handleSampleSaved,
+    samples,
+    setSamples,
+    task,
+    taskConns,
+    totalCount,
+    wsStatus,
+  ]);
 
   let content = null;
 
@@ -253,11 +302,11 @@ const AnnotationPage = () => {
   }, [configFromParent, editorConfig]);
 
   useEffect(() => {
-    if (me.data && currentSampleConns?.[0] && !isMeTheCurrentEditingUser) {
+    if (isLockedByOther) {
       message.destroy();
       message.error(t('currentSampleIsAnnotating'));
     }
-  }, [currentSampleConns, isMeTheCurrentEditingUser, me.data, t]);
+  }, [isLockedByOther, t]);
 
   const requestEdit = useCallback<NonNullable<ImageAnnotatorProps['requestEdit']>>(
     (editType, { toolName, label }) => {
@@ -314,9 +363,15 @@ const AnnotationPage = () => {
     return labelMapping?.[currentTool];
   }, [currentTool, labelMapping]);
 
-  const disabled = useMemo(() => {
-    return me.data && currentSampleConns[0] && !isMeTheCurrentEditingUser;
-  }, [currentSampleConns, isMeTheCurrentEditingUser, me.data]);
+  const disabled = isLockedByOther;
+
+  const isAutoLabelAppliedForCurrentSample = Boolean(
+    appliedAutoLabel &&
+      appliedAutoLabel.sampleId === sample?.data?.id &&
+      (!appliedAutoLabel.preAnnotationId || activePreAnnotation?.id === appliedAutoLabel.preAnnotationId),
+  );
+  const effectivePreAnnotations =
+    sample.data.state === SampleState.NEW || isAutoLabelAppliedForCurrentSample ? preAnnotations : undefined;
 
   if (task?.media_type === MediaType.IMAGE) {
     content = (
@@ -336,7 +391,7 @@ const AnnotationPage = () => {
         selectedTool={disabled ? undefined : currentTool}
         selectedLabel={disabled ? undefined : currentLabel}
         preAnnotationLabels={preAnnotationConfig}
-        preAnnotations={sample.data.state === SampleState.NEW ? preAnnotations : undefined}
+        preAnnotations={effectivePreAnnotations}
       />
     );
   } else if (task?.media_type === MediaType.VIDEO) {
@@ -356,7 +411,7 @@ const AnnotationPage = () => {
         selectedTool={disabled ? undefined : currentTool}
         selectedLabel={disabled ? undefined : currentLabel}
         preAnnotationLabels={preAnnotationConfig}
-        preAnnotations={sample.data.state === SampleState.NEW ? preAnnotations : undefined}
+        preAnnotations={effectivePreAnnotations}
       />
     );
   } else if (task?.media_type === MediaType.AUDIO) {
@@ -376,7 +431,7 @@ const AnnotationPage = () => {
         selectedTool={disabled ? undefined : currentTool}
         selectedLabel={disabled ? undefined : currentLabel}
         preAnnotationLabels={preAnnotationConfig}
-        preAnnotations={sample.data.state === SampleState.NEW ? preAnnotations : undefined}
+        preAnnotations={effectivePreAnnotations}
       />
     );
   }

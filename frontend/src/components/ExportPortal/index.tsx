@@ -1,7 +1,7 @@
 import { Modal, Select } from 'antd';
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlexLayout } from '@labelu/components-react';
-import { i18n, useTranslation } from '@labelu/i18n';
+import { useTranslation } from '@labelu/i18n';
 
 import { ExportType, MediaType } from '@/api/types';
 import { outputSample, outputSamples } from '@/api/services/samples';
@@ -14,18 +14,6 @@ export interface ExportPortalProps {
   sampleIds?: number[];
   tools?: any[];
 }
-
-export const exportDescriptionMapping = {
-  [ExportType.JSON]: i18n.t('formatJsonDescription'),
-  [ExportType.CSV]: i18n.t('formatCsvDescription'),
-  [ExportType.XML]: i18n.t('formatXmlDescription'),
-  [ExportType.COCO]: i18n.t('formatCocoDescription'),
-  [ExportType.MASK]: i18n.t('formatMaskDescription'),
-  [ExportType.YOLO]: i18n.t('formatYoloDescription'),
-  [ExportType.LABEL_ME]: i18n.t('formatLabelmeDescription'),
-  [ExportType.TF_RECORD]: i18n.t('formatTFRecordDescription'),
-  [ExportType.PASCAL_VOC]: i18n.t('formatPascalVocDescription'),
-};
 
 const optionMapping = {
   [ExportType.JSON]: {
@@ -78,7 +66,22 @@ function isIncludeCoco(tools?: any[]) {
 export default function ExportPortal({ taskId, sampleIds, mediaType, tools, children }: ExportPortalProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [exportType, setExportType] = useState<ExportType>(ExportType.JSON);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+
+  const exportDescriptionMapping = useMemo(
+    () => ({
+      [ExportType.JSON]: t('formatJsonDescription'),
+      [ExportType.CSV]: t('formatCsvDescription'),
+      [ExportType.XML]: t('formatXmlDescription'),
+      [ExportType.COCO]: t('formatCocoDescription'),
+      [ExportType.MASK]: t('formatMaskDescription'),
+      [ExportType.YOLO]: t('formatYoloDescription'),
+      [ExportType.LABEL_ME]: t('formatLabelmeDescription'),
+      [ExportType.TF_RECORD]: t('formatTFRecordDescription'),
+      [ExportType.PASCAL_VOC]: t('formatPascalVocDescription'),
+    }),
+    [t, i18n.language],
+  );
 
   const handleOpenModal = useCallback((e: React.MouseEvent) => {
     e.preventDefault();

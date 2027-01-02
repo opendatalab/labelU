@@ -4,7 +4,7 @@ import React from 'react';
 import type { SampleResponse } from '@/api/types';
 import type { TaskLoaderResult } from '@/loaders/task.loader';
 
-import type { TaskSampleUser } from '../../hooks/useSampleWs';
+import type { SampleWsStatus, TaskSampleUser } from '../../hooks/useSampleWs';
 
 export interface AnnotationContextValue {
   samples: SampleResponse[];
@@ -12,8 +12,11 @@ export interface AnnotationContextValue {
   setSamples: Dispatch<SetStateAction<SampleResponse[]>>;
   isEnd: boolean;
 
-  currentEditingUser: TaskSampleUser;
+  currentEditingUser?: TaskSampleUser;
   taskConnections: TaskSampleUser[];
+  wsStatus?: SampleWsStatus;
+  onAutoLabelSuccess?: (sampleId: number, preAnnotationId?: number) => void;
+  onSampleSaved?: (sampleId: number) => void;
 }
 
 const AnnotationContext = React.createContext<AnnotationContextValue>({} as AnnotationContextValue);

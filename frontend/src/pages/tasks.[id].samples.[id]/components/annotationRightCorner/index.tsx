@@ -1,6 +1,6 @@
-import { useEffect, useCallback, useContext, useState } from 'react';
+import { useEffect, useCallback, useContext, useMemo, useState } from 'react';
 import { useNavigate, useParams, useRevalidator, useRouteLoaderData, useSearchParams } from 'react-router-dom';
-import { Button, Checkbox, Dropdown, Tooltip } from 'antd';
+import { Button, Checkbox, Dropdown, Tag, Tooltip } from 'antd';
 import _, { debounce } from 'lodash-es';
 import { set } from 'lodash/fp';
 import { useTranslation } from '@labelu/i18n';
@@ -11,6 +11,7 @@ import { QuestionCircleOutlined } from '@ant-design/icons';
 
 import { ReactComponent as SparklesIcon } from '@/assets/svg/spark.svg';
 import commonController from '@/utils/common';
+import { getAnnotationCount } from '@/utils';
 import { imageAnnotationRef, videoAnnotationRef, audioAnnotationRef } from '@/pages/tasks.[id].samples.[id]';
 import type { SampleListResponse, SampleResponse } from '@/api/types';
 import { MediaType, SampleState } from '@/api/types';
@@ -36,29 +37,17 @@ interface AnnotationRightCornerProps {
 
 export const SAMPLE_CHANGED = 'sampleChanged';
 
-function getAnnotationCount(_result: string | object) {
-  const resultParsed = typeof _result !== 'object' ? JSON.parse(_result as string) : _result;
-  let result = 0;
-
-  for (const key in resultParsed) {
-    if (key.indexOf('Tool') > -1 && key !== 'textTool' && key !== 'tagTool') {
-      const tool = resultParsed[key];
-
-      if (!tool.result) {
-        let temp = 0;
-
-        if (tool.length) {
-          temp = tool.length;
-        }
-
-        result = result + temp;
-      } else {
-        result = result + tool.result.length;
-      }
-    }
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
   }
 
-  return result;
+  const tagName = target.tagName;
+  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+    return true;
+  }
+
+  return target.isContentEditable || Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'));
 }
 
 export interface AnnotationLoaderData {
@@ -75,7 +64,8 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   const revalidator = useRevalidator();
   const taskId = routeParams.taskId;
   const sampleId = routeParams.sampleId;
-  const { samples, setSamples, task, currentEditingUser } = useContext(AnnotationContext);
+  const { samples, setSamples, task, currentEditingUser, wsStatus, onAutoLabelSuccess, onSampleSaved } =
+    useContext(AnnotationContext);
   const sampleIndex = _.findIndex(samples, (sample: SampleResponse) => sample.id === +sampleId!);
   const isLastSample = _.findIndex(samples, { id: +sampleId! }) === samples.length - 1;
   const isFirstSample = _.findIndex(samples, { id: +sampleId! }) === 0;
@@ -85,7 +75,8 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   const [searchParams] = useSearchParams();
   const { t } = useTranslation();
   const me = useMe();
-  const isMeTheCurrentUser = currentEditingUser && me.data && currentEditingUser?.user_id === me.data?.id;
+  const isLockedByOther = Boolean(currentEditingUser && me.data && currentEditingUser.user_id !== me.data.id);
+  const canEditCurrentSample = !isLockedByOther;
   const [isAutoLabeling, setIsAutoLabeling] = useState(false);
   const [filterByLabels, setFilterByLabels] = useState<boolean>(() => {
     const stored = localStorage.getItem('ai_filter_by_labels');
@@ -119,9 +110,9 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
       noSave ||
       !task?.media_type ||
       // 非当前用户标注的文件，不保存
-      !isMeTheCurrentUser
+      !canEditCurrentSample
     ) {
-      return;
+      return false;
     }
 
     const result = {};
@@ -281,7 +272,12 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
       annotated_count: getAnnotationCount(body.data!.result),
       state: SampleState.DONE,
     });
-  }, [currentSample, isMeTheCurrentUser, noSave, task?.config?.tools, task?.media_type, taskId]);
+
+    if (innerSample?.id != null) {
+      onSampleSaved?.(+innerSample.id);
+    }
+    return true;
+  }, [canEditCurrentSample, currentSample, noSave, onSampleSaved, task?.config?.tools, task?.media_type, taskId]);
 
   const handleComplete = useCallback(async () => {
     await saveCurrentSample();
@@ -290,7 +286,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   }, [saveCurrentSample, navigateWithSearch, taskId, revalidator.revalidate]);
 
   const handleCancelSkipSample = async () => {
-    if (noSave || !isMeTheCurrentUser) {
+    if (noSave || !canEditCurrentSample) {
       return;
     }
 
@@ -301,7 +297,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
       },
       {
         ...currentSample,
-        state: SampleState.DONE,
+        state: SampleState.NEW,
       },
     );
 
@@ -315,7 +311,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   };
 
   const handleSkipSample = async () => {
-    if (noSave || !isMeTheCurrentUser) {
+    if (noSave || !canEditCurrentSample) {
       return;
     }
 
@@ -377,7 +373,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   ]);
 
   const handleAutoLabel = useCallback(async () => {
-    if (noSave || !isMeTheCurrentUser || !taskId || !sampleId || task?.media_type !== MediaType.IMAGE) {
+    if (noSave || !canEditCurrentSample || !taskId || !sampleId || task?.media_type !== MediaType.IMAGE) {
       return;
     }
 
@@ -387,7 +383,8 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         overwrite: true,
         filter_by_labels: filterByLabels,
       });
-      await revalidator.revalidate();
+      onAutoLabelSuccess?.(+sampleId, response.data?.pre_annotation_id ?? undefined);
+      revalidator.revalidate();
       if (response.data.warning_message) {
         message.warning(response.data.warning_message);
       } else {
@@ -399,7 +396,17 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     } finally {
       setIsAutoLabeling(false);
     }
-  }, [filterByLabels, isMeTheCurrentUser, noSave, revalidator, sampleId, t, task?.media_type, taskId]);
+  }, [
+    canEditCurrentSample,
+    filterByLabels,
+    noSave,
+    onAutoLabelSuccess,
+    revalidator,
+    sampleId,
+    t,
+    task?.media_type,
+    taskId,
+  ]);
 
   const handlePrevSample = useCallback(async () => {
     if (sampleIndex === 0) {
@@ -413,19 +420,16 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     navigateWithSearch(`/tasks/${taskId}/samples/${_.get(samples, `[${sampleIndex - 1}].id`)}`);
   }, [sampleIndex, noSave, navigateWithSearch, taskId, samples, saveCurrentSample]);
 
-  const onKeyDown = debounce(
-    useCallback(
-      (e: KeyboardEvent) => {
-        const key = e.key;
-        if (key === 'a' && sampleIndex > 0) {
+  const debouncedNavigate = useMemo(
+    () =>
+      debounce((direction: 'prev' | 'next') => {
+        if (direction === 'prev') {
           handlePrevSample();
-        } else if (key === 'd') {
+        } else {
           handleNextSample();
         }
-      },
-      [handleNextSample, handlePrevSample, sampleIndex],
-    ),
-    500,
+      }, 500),
+    [handleNextSample, handlePrevSample],
   );
 
   useHotkeys(
@@ -449,12 +453,25 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   );
 
   useEffect(() => {
-    document.addEventListener('keydown', onKeyDown);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || isEditableTarget(e.target)) {
+        return;
+      }
+
+      if (e.key === 'a' && sampleIndex > 0) {
+        debouncedNavigate('prev');
+      } else if (e.key === 'd') {
+        debouncedNavigate('next');
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      debouncedNavigate.cancel();
     };
-  }, [onKeyDown]);
+  }, [debouncedNavigate, sampleIndex]);
 
   useHotkeys(
     'ctrl+s,meta+s',
@@ -463,14 +480,18 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         return;
       }
 
-      saveCurrentSample().then(() => {
-        message.success(t('saved'));
+      saveCurrentSample().then((didSave) => {
+        if (didSave) {
+          message.success(t('saved'));
+        }
       });
     },
     {
       preventDefault: true,
+      enableOnFormTags: true,
+      enableOnContentEditable: true,
     },
-    [saveCurrentSample, noSave],
+    [saveCurrentSample, noSave, t],
   );
 
   // 从外部触发上下翻页，比如快捷键，不知道上下sample的id
@@ -526,13 +547,20 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   return (
     <FlexLayout items="center" gap=".5rem">
       <FlexLayout items="center" gap=".5rem">
+        {wsStatus === 'disconnected' && (
+          <Tooltip title={t('wsDisconnectedTip') ?? undefined} placement="bottom">
+            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+              {t('wsDisconnected')}
+            </Tag>
+          </Tooltip>
+        )}
         {currentEditingUser && (
           <>
             {currentEditingUser.user_id !== me.data?.id && (
               <>
                 <UserAvatar key={currentEditingUser.user_id} user={currentEditingUser} />
                 {t('isAnnotating')}
-                <Tooltip title={t('collaboratorTips')} placement="bottom">
+                <Tooltip title={t('collaboratorTips') ?? undefined} placement="bottom">
                   <QuestionCircleOutlined />
                 </Tooltip>
               </>
@@ -544,7 +572,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         <Dropdown.Button
           type="text"
           onClick={commonController.debounce(handleAutoLabel, 100)}
-          disabled={isGlobalLoading || isAutoLabeling || !isMeTheCurrentUser}
+          disabled={isGlobalLoading || isAutoLabeling || !canEditCurrentSample}
           menu={{
             items: [
               {
@@ -575,7 +603,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         <Button
           type="text"
           onClick={commonController.debounce(handleCancelSkipSample, 100)}
-          disabled={isGlobalLoading || !isMeTheCurrentUser}
+          disabled={isGlobalLoading || !canEditCurrentSample}
         >
           {t('cancelSkip')}
         </Button>
@@ -583,7 +611,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         <Button
           type="text"
           onClick={commonController.debounce(handleSkipSample, 100)}
-          disabled={isGlobalLoading || !isMeTheCurrentUser}
+          disabled={isGlobalLoading || !canEditCurrentSample}
         >
           {t('skip')}
         </Button>
@@ -597,7 +625,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
         <Button
           type="primary"
           onClick={commonController.debounce(handleComplete, 100)}
-          disabled={isGlobalLoading || !isMeTheCurrentUser}
+          disabled={isGlobalLoading || !canEditCurrentSample}
         >
           {t('finish')}
         </Button>

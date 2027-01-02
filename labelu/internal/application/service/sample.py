@@ -375,8 +375,9 @@ async def patch(
     if cmd.state == SampleState.SKIPPED.value:
         sample_obj_in[TaskSample.state.key] = SampleState.SKIPPED.value
     elif cmd.state == SampleState.NEW.value:
-        sample_obj_in[TaskSample.data.key] = json.dumps(cmd.data, ensure_ascii=False)
-        sample_obj_in[TaskSample.annotated_count.key] = cmd.annotated_count
+        if cmd.data is not None:
+            sample_obj_in[TaskSample.data.key] = json.dumps(cmd.data, ensure_ascii=False)
+            sample_obj_in[TaskSample.annotated_count.key] = cmd.annotated_count
         sample_obj_in[TaskSample.state.key] = SampleState.NEW.value
     else:  # can be None, or DONE
         sample_obj_in[TaskSample.data.key] = json.dumps(cmd.data, ensure_ascii=False)
@@ -384,24 +385,25 @@ async def patch(
         sample_obj_in[TaskSample.state.key] = SampleState.DONE.value
 
     with begin_transaction(db):
-        # update task status
-        if task.status != TaskStatus.FINISHED.value:
-            statics = crud_sample.statics(
-                db=db, task_ids=[task_id]
-            )
-            task_obj_in = {Task.status.key: TaskStatus.INPROGRESS.value}
-            new_sample_cnt = statics.get(f"{task.id}_{SampleState.NEW.value}", 0)
-            if new_sample_cnt == 0 or (
-                new_sample_cnt == 1 and sample.state == SampleState.NEW.value
-            ):
-                task_obj_in[Task.status.key] = TaskStatus.FINISHED.value
-            if task.status != task_obj_in[Task.status.key]:
-                crud_task.update(db=db, db_obj=task, obj_in=task_obj_in)
         # updaters
         if current_user not in sample.updaters:
             sample.updaters.append(current_user)
-        # update task sample result
+        # update task sample result first so statics reflect the new state
         updated_sample = crud_sample.update(db=db, db_obj=sample, obj_in=sample_obj_in)
+        # update task status based on remaining NEW samples
+        statics = crud_sample.statics(db=db, task_ids=[task_id])
+        new_sample_cnt = statics.get(f"{task.id}_{SampleState.NEW.value}", 0)
+        next_task_status = (
+            TaskStatus.FINISHED.value
+            if new_sample_cnt == 0
+            else TaskStatus.INPROGRESS.value
+        )
+        if task.status != next_task_status:
+            crud_task.update(
+                db=db,
+                db_obj=task,
+                obj_in={Task.status.key: next_task_status},
+            )
     
     # tell other clients in the same sample page to refresh data
     await sampleConnectionManager.send_message(

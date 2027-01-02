@@ -13,6 +13,16 @@ import type { getSample } from '@/api/services/samples';
 
 import { CheckBg, Triangle, ContentWrapper, IdWrapper, SkipWrapper, ImageWrapper, AnnotatingUser } from './style';
 
+const UUID_PREFIX_RE = /^[0-9a-f]{8}-/i;
+
+function formatDisplayFilename(filename?: string) {
+  if (!filename) {
+    return '';
+  }
+
+  return UUID_PREFIX_RE.test(filename) && filename.length > 9 ? filename.slice(9) : filename;
+}
+
 function CheckIcon() {
   return (
     <CheckBg>
@@ -71,11 +81,12 @@ const SliderCard = ({ type, cardInfo, editingUser, index, onClick }: SliderCardP
   if (type === MediaType.AUDIO) {
     return (
       <ImageWrapper items="stretch">
+        {userBlock}
         <AudioCard
           src={url!}
           active={id === sampleId}
           onClick={() => handleOnClick(cardInfo)}
-          title={filename.substring(9)}
+          title={formatDisplayFilename(filename)}
           no={index! + 1}
           showNo
           completed={state === 'DONE'}
