@@ -1,6 +1,7 @@
 {
   "bulkLabelImport": "Import labels",
   "bulkLabelHint": "Paste one label per line or two tab-separated columns from a spreadsheet (name and value). A single column supplies both. Existing labels are kept.",
+  "bulkLabelPlaceholder": "Bus\tbus\nPedestrian\nTraffic Sign\ttraffic_sign",
   "bulkLabelAppend_one": "Add {{count}} label",
   "bulkLabelAppend": "Add {{count}} labels",
   "bulkLabelInvalidLine": "Line {{line}} needs a name and an optional tab-separated value.",
